@@ -65,7 +65,7 @@ test("成功提取但刷新失败后切页再返回，仍保留主张与刷新�
   const claims = [{ id: 1, text: "使用 Python。", resume_locator: "line:1", capability_tags: [], status: "pending_review" }];
   const snapshot = { id: 7, name: "虚构任务", status: "draft", sources: resume, claims: [], assessments: {}, gates: {}, report_ready: false, audit: { status: "created", claim_id: null, events: [], recoverable: false } };
   let extracted = false; let refreshFails = true;
-  const fetch = vi.fn(async (url: string, options?: RequestInit) => {
+  const fetch = vi.fn(async (url: string, _options?: RequestInit) => {
     if (url.endsWith("claims/generate")) { extracted = true; return new Response(JSON.stringify(claims)); }
     if (extracted && refreshFails) return new Response(null, { status: 503 });
     return new Response(JSON.stringify({ ...snapshot, claims: extracted ? claims : [] }));

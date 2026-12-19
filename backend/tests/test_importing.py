@@ -1,9 +1,31 @@
+from io import BytesIO
 from pathlib import Path
 
 from docx import Document
 
 from job_evidence_agent.database import SQLiteRepository
 from job_evidence_agent.importing import ImportUpload, allowed_file, import_sources
+
+
+def test_import_limits_reads_and_preserves_skipped_order(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr("job_evidence_agent.importing.MAX_FILES_PER_IMPORT", 3)
+    monkeypatch.setattr("job_evidence_agent.importing.MAX_FILE_BYTES", 3)
+    repository = SQLiteRepository(tmp_path / "workbench.sqlite3")
+    task = repository.create_task("导入限制")
+    large, blocked, extra = BytesIO(b"abcdef"), BytesIO(b"x"), BytesIO(b"y")
+    summary = import_sources(
+        repository=repository, task_id=task.id, kind="project",
+        uploads=[
+            ImportUpload("large.txt", large),
+            ImportUpload(".env", blocked),
+            ImportUpload("ok.txt", BytesIO(b"abc")),
+            ImportUpload("extra.txt", extra),
+        ],
+    )
+    assert large.tell() == 4
+    assert blocked.tell() == extra.tell() == 0
+    assert summary.imported_count == 1
+    assert summary.skipped_paths == ["large.txt", ".env", "extra.txt"]
 
 
 def test_allowed_file_rejects_sensitive_binary_and_oversized_paths() -> None:

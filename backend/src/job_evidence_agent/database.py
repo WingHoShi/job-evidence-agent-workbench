@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-import sqlite3
 import json
+import sqlite3
+from collections.abc import Iterable, Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from job_evidence_agent.models import (
@@ -50,7 +52,8 @@ class SQLiteRepository:
             connection.execute("UPDATE tasks SET status = ? WHERE id = ?", (status, task_id))
 
     def create_source(
-        self, *, task_id: int, kind: str, label: str, relative_path: str
+        self, *, task_id: int, kind: str, label: str, relative_path: str,
+        chunks: Iterable[EvidenceChunk] = (),
     ) -> Source:
         with self._connect() as connection:
             cursor = connection.execute(
@@ -60,7 +63,10 @@ class SQLiteRepository:
                 """,
                 (task_id, kind, label, relative_path),
             )
-            return Source(cursor.lastrowid, task_id, kind, label, relative_path)
+            source = Source(cursor.lastrowid, task_id, kind, label, relative_path)
+            for chunk in chunks:
+                self._insert_chunk(connection, source.id, chunk.text, chunk.locator, chunk.language)
+            return source
 
     def list_sources(self, task_id: int) -> list[Source]:
         with self._connect() as connection:
@@ -83,19 +89,25 @@ class SQLiteRepository:
         self, *, source_id: int, text: str, locator: str, language: str
     ) -> EvidenceChunk:
         with self._connect() as connection:
-            cursor = connection.execute(
-                """
-                INSERT INTO evidence_chunks (source_id, text, locator, language)
-                VALUES (?, ?, ?, ?)
-                """,
-                (source_id, text, locator, language),
-            )
-            chunk_id = cursor.lastrowid
-            connection.execute(
-                "INSERT INTO evidence_chunks_fts (rowid, text, source_id) VALUES (?, ?, ?)",
-                (chunk_id, text, source_id),
-            )
-            return EvidenceChunk(chunk_id, source_id, text, locator, language)
+            return self._insert_chunk(connection, source_id, text, locator, language)
+
+    @staticmethod
+    def _insert_chunk(
+        connection: sqlite3.Connection, source_id: int, text: str, locator: str, language: str
+    ) -> EvidenceChunk:
+        cursor = connection.execute(
+            """
+            INSERT INTO evidence_chunks (source_id, text, locator, language)
+            VALUES (?, ?, ?, ?)
+            """,
+            (source_id, text, locator, language),
+        )
+        chunk_id = cursor.lastrowid
+        connection.execute(
+            "INSERT INTO evidence_chunks_fts (rowid, text, source_id) VALUES (?, ?, ?)",
+            (chunk_id, text, source_id),
+        )
+        return EvidenceChunk(chunk_id, source_id, text, locator, language)
 
     def list_chunks(self, source_id: int) -> list[EvidenceChunk]:
         with self._connect() as connection:
@@ -201,6 +213,24 @@ class SQLiteRepository:
         with self._connect() as connection:
             rows = connection.execute("SELECT id, task_id, text, resume_locator, capability_tags, status FROM claims WHERE task_id = ? ORDER BY id", (task_id,)).fetchall()
         return [Claim(row[0], row[1], row[2], row[3], tuple(json.loads(row[4])), row[5]) for row in rows]
+
+    def task_decisions(self, task_id: int) -> tuple[dict[int, EvidenceAssessment], dict[int, GateDecision]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                """SELECT c.id, a.links, a.verdict, a.rationale, g.eligible, g.requires_review, g.reason
+                   FROM claims c
+                   LEFT JOIN evidence_assessments a ON a.claim_id = c.id
+                   LEFT JOIN gate_decisions g ON g.claim_id = c.id
+                   WHERE c.task_id = ?""",
+                (task_id,),
+            ).fetchall()
+        assessments, gates = {}, {}
+        for claim_id, links, verdict, rationale, eligible, review, reason in rows:
+            if links is not None:
+                assessments[claim_id] = EvidenceAssessment(claim_id, tuple(json.loads(links)), verdict, rationale)
+            if eligible is not None:
+                gates[claim_id] = GateDecision(bool(eligible), bool(review), reason)
+        return assessments, gates
 
     def save_assessment(self, assessment: EvidenceAssessment) -> None:
         with self._connect() as connection:
@@ -388,7 +418,9 @@ class SQLiteRepository:
                 """
             )
 
-    def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.database_path)
-        connection.execute("PRAGMA foreign_keys = ON")
-        return connection
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        # sqlite3 的事务上下文只负责提交或回滚，退出后仍需关闭连接。
+        with closing(sqlite3.connect(self.database_path)) as connection, connection:
+            connection.execute("PRAGMA foreign_keys = ON")
+            yield connection

@@ -1,4 +1,3 @@
-from contextlib import closing
 from dataclasses import asdict
 from typing import Annotated
 
@@ -58,7 +57,7 @@ def create_interviews_router(repository, config_store, model_client):
         if repository.get_task(task_id) is None:
             raise HTTPException(404, "任务不存在")
         sessions = [item.model_dump() for item in store.list_sessions(task_id)]
-        with closing(repository._connect()) as connection:
+        with repository._connect() as connection:
             old = connection.execute("SELECT id,status,question_count FROM interviews WHERE task_id=? ORDER BY id DESC", (task_id,)).fetchall()
         return sessions + [{"id": row[0], "status": row[1], "question_count": row[2], "task_id": task_id, "version": 1} for row in old]
 

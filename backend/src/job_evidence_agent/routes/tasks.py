@@ -60,22 +60,13 @@ def create_tasks_router(
         workflow = audit_workflow or AuditWorkflow(repository.database_path.with_name("workflow.db"))
         audit = workflow.current(task.id)
         claims = repository.list_claims(task.id)
-        assessments = {
-            str(claim.id): assessment_to_response(assessment)
-            for claim in claims
-            if (assessment := repository.get_assessment(claim.id)) is not None
-        }
-        gates = {
-            str(claim.id): gate_to_response(gate)
-            for claim in claims
-            if (gate := repository.get_gate_decision(claim.id)) is not None
-        }
+        assessments, gates = repository.task_decisions(task.id)
         return {
             **task_to_response(task),
             "sources": [source_to_response(source) for source in repository.list_sources(task.id)],
             "claims": [claim_to_response(claim) for claim in claims],
-            "assessments": assessments,
-            "gates": gates,
+            "assessments": {str(key): assessment_to_response(value) for key, value in assessments.items()},
+            "gates": {str(key): gate_to_response(value) for key, value in gates.items()},
             "report_ready": repository.has_generated_report(task.id),
             "audit": {**audit, "events": workflow.events(task.id), "recoverable": audit["status"] == "awaiting_review"},
         }
@@ -96,14 +87,14 @@ def create_tasks_router(
                 "chunks": [evidence_to_response(chunk) for chunk in chunks]}
 
     @router.post("/{task_id}/sources/import")
-    async def import_files(
+    def import_files(
         task_id: int,
         kind: str = Form(...),
         files: list[UploadFile] = File(...),
     ) -> dict[str, object]:
         require_task(repository, task_id)
         uploads = [
-            ImportUpload(file.filename or "unnamed.txt", await file.read()) for file in files
+            ImportUpload(file.filename or "unnamed.txt", file.file) for file in files
         ]
         summary = import_sources(
             repository=repository, task_id=task_id, kind=kind, uploads=uploads

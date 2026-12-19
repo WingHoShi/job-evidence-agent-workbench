@@ -34,6 +34,24 @@ def test_task_api_creates_task_and_imports_multiple_relative_files(tmp_path: Pat
     ]
 
 
+def test_broken_documents_do_not_interrupt_batch_import(tmp_path: Path) -> None:
+    client = TestClient(create_app(database_path=tmp_path / "workbench.sqlite3"))
+    task_id = client.post("/api/tasks", json={"name": "批量导入"}).json()["id"]
+    response = client.post(
+        f"/api/tasks/{task_id}/sources/import",
+        data={"kind": "project"},
+        files=[("files", (name, b"sample")) for name in
+               ("first.txt", "bad.docx", "bad.pdf", "last.md")],
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["imported_count"] == 2
+    assert result["skipped_paths"] == ["bad.docx", "bad.pdf"]
+    assert [error.split(":")[0] for error in result["errors"]] == result["skipped_paths"]
+    sources = client.get(f"/api/tasks/{task_id}").json()["sources"]
+    assert [source["label"] for source in sources] == ["first.txt", "last.md"]
+
+
 def test_task_api_imports_pasted_text_without_exposing_local_path(tmp_path: Path) -> None:
     client = TestClient(create_app(database_path=tmp_path / "workbench.sqlite3"))
     task_id = client.post("/api/tasks", json={"name": "算法工程师"}).json()["id"]

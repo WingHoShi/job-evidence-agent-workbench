@@ -2,6 +2,30 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
 import { ReportWorkspacePage } from "./ReportWorkspacePage";
+import { reportFixture } from "./reportFixtures.test-utils";
+
+test("人工接受的主张仍可显示未判定并下载报告", async () => {
+  const report = reportFixture();
+  report.claim_reviews[0].verdict = "未判定";
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(report))));
+  render(<ReportWorkspacePage taskId={7} auditStatus="completed" onGenerated={vi.fn()} />);
+
+  fireEvent.click(screen.getByRole("button", { name: "生成审计报告" }));
+
+  expect(await screen.findByText("未判定")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "岗位匹配与证据审计报告" })).toBeInTheDocument();
+  expect(screen.getByText("人工已接受")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "下载 Markdown" })).toBeEnabled();
+});
+
+test("页面显示审核完成但服务端仍有待审核主张时展示冲突原因", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: "仍有待审核主张" }), { status: 409 })));
+  render(<ReportWorkspacePage taskId={7} auditStatus="completed" onGenerated={vi.fn()} />);
+
+  fireEvent.click(screen.getByRole("button", { name: "生成审计报告" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("仍有待审核主张");
+});
 
 test("审核未完成时锁定报告生成", () => {
   render(<ReportWorkspacePage taskId={7} auditStatus="awaiting_review" onGenerated={vi.fn()} />);

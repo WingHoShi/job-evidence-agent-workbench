@@ -64,10 +64,11 @@ def build_report(repository: SQLiteRepository, task_id: int) -> Report:
     sources = repository.list_sources(task_id)
     chunks = [(source, chunk) for source in sources for chunk in repository.list_chunks(source.id)]
     evidence_by_id = {chunk.id: (source, chunk) for source, chunk in chunks if source.kind in {"project", "supplement"}}
+    assessments, gates = repository.task_decisions(task_id)
     reviews = []
     for claim in claims:
-        assessment = repository.get_assessment(claim.id)
-        gate = repository.get_gate_decision(claim.id)
+        assessment = assessments.get(claim.id)
+        gate = gates.get(claim.id)
         links = tuple(dict.fromkeys(assessment.links)) if assessment else ()
         valid_links = tuple(link for link in links if link in evidence_by_id)
         invalid_links = len(valid_links) != len(links)
