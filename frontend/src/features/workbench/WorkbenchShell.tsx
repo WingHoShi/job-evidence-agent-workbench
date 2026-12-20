@@ -1,4 +1,5 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
+import { Icon } from "../../Icon";
 import { ModelSettingsDialog } from "../setup/ModelSettingsDialog";
 
 export type WorkspacePage = "overview" | "materials" | "audit" | "report" | "interview";
@@ -31,8 +32,8 @@ export function WorkbenchShell({ activePage, children, lockedPages = {}, onNavig
     <><div className="app-shell" inert={settingsOpen}>
       <aside className="sidebar">
         <div className="brand">
-          <strong>求职证据审计</strong>
-          <span>本地可追溯工作台</span>
+          <strong><Icon name="audit" />Career Studio</strong>
+          <span>求职证据审计</span>
         </div>
         {taskControls}
         <nav aria-label="任务导航">
@@ -49,14 +50,14 @@ export function WorkbenchShell({ activePage, children, lockedPages = {}, onNavig
                   onClick={() => onNavigate(item.id)}
                   type="button"
                 >
-                  {item.label}
+                  <Icon name={item.id === "materials" ? "folder" : item.id} />{item.label}
                 </button>
                 {lockedReason ? <small>{lockedReason}</small> : null}
               </div>
             );
           })}
         </nav>
-        <div className="sidebar-settings"><button ref={settingsButton} className="nav-button" type="button" aria-haspopup="dialog" onClick={() => setSettingsOpen(true)}>模型设置</button></div>
+        <div className="sidebar-settings"><button ref={settingsButton} className="nav-button" type="button" aria-haspopup="dialog" onClick={() => setSettingsOpen(true)}><Icon name="settings" />模型设置</button></div>
       </aside>
       <main className="workspace">{children}</main>
     </div>{settingsOpen ? <ModelSettingsDialog onClose={() => setSettingsOpen(false)} /> : null}</>

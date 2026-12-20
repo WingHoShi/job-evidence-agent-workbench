@@ -43,6 +43,7 @@ export function TaskWorkspace({ initialTaskId }: { initialTaskId?: number }) {
   const [loading, setLoading] = useState(Boolean(taskId));
   const [message, setMessage] = useState<string | null>(null);
   const [taskName, setTaskName] = useState("");
+  const createDialog = useRef<HTMLDialogElement>(null);
   const [creating, setCreating] = useState(false);
   const activeId = useRef(taskId);
   const [taskList, setTaskList] = useState<{ id: number; name: string; status: string }[]>([]);
@@ -100,6 +101,8 @@ export function TaskWorkspace({ initialTaskId }: { initialTaskId?: number }) {
   };
   const taskControls = <section className="task-switcher">
     <p>{taskId ? `当前任务 #${taskId}` : "尚未选择任务"}</p>
+    {snapshot && activePage !== "overview" && <strong>{snapshot.name}</strong>}
+    {snapshot && <button type="button" className="new-task" onClick={() => createDialog.current?.showModal()}>＋ 新建求职任务</button>}
     <button className="interview-button" type="button" disabled={pickerBusy} onClick={() => void openPicker()}>{pickerBusy ? "读取任务中…" : "切换任务"}</button>
     {pickerOpen && !pickerBusy && !pickerError ? <><label htmlFor="task-picker">选择任务</label><select id="task-picker" value={taskId ?? ""} onChange={(event) => {
       const id = Number(event.target.value);
@@ -121,6 +124,11 @@ export function TaskWorkspace({ initialTaskId }: { initialTaskId?: number }) {
       });
       if (!response.ok) throw new Error("创建任务失败，请检查任务名称后重试");
       const created = (await response.json()) as { id: number };
+      activeId.current = created.id;
+      createDialog.current?.close();
+      setSnapshot(null);
+      setTaskName("");
+      setPickerOpen(false);
       setLoading(true);
       setTaskId(created.id);
       setActivePage("materials");
@@ -130,6 +138,14 @@ export function TaskWorkspace({ initialTaskId }: { initialTaskId?: number }) {
       setCreating(false);
     }
   };
+
+  const taskForm = (
+    <form onSubmit={createTask}>
+      <label htmlFor="task-name">任务名称</label>
+      <input id="task-name" value={taskName} onChange={(event) => setTaskName(event.target.value)} placeholder="例如：AI 应用开发岗位" required />
+      <button className="primary-button" type="submit" disabled={creating}>{creating ? "正在创建…" : "创建任务"}</button>
+    </form>
+  );
 
   if (loading && !snapshot) return <main className="workspace"><p role="status">正在读取任务状态…</p></main>;
   if (!snapshot && taskId) {
@@ -153,11 +169,7 @@ export function TaskWorkspace({ initialTaskId }: { initialTaskId?: number }) {
         <header className="page-header"><p className="eyebrow">开始使用</p><h1>新建求职任务</h1><p>创建一个任务后，再导入简历、岗位描述和项目材料。</p></header>
         <section className="panel task-create-panel">
           <h2>任务信息</h2>
-          <form onSubmit={createTask}>
-            <label htmlFor="task-name">任务名称</label>
-            <input id="task-name" value={taskName} onChange={(event) => setTaskName(event.target.value)} placeholder="例如：AI 应用开发岗位" required />
-            <button className="primary-button" type="submit" disabled={creating}>{creating ? "正在创建…" : "创建任务"}</button>
-          </form>
+          {taskForm}
           {message ? <p role="alert">{message}</p> : null}
         </section>
       </WorkbenchShell>
@@ -171,6 +183,13 @@ export function TaskWorkspace({ initialTaskId }: { initialTaskId?: number }) {
 
   return (
     <WorkbenchShell taskControls={taskControls} activePage={activePage} lockedPages={lockedPages} onNavigate={setActivePage}>
+      <dialog className="create-dialog" aria-label="新建求职任务" ref={createDialog} onCancel={event => { if (creating) event.preventDefault(); }}>
+        <h2>新建求职任务</h2>
+        <p>原任务与已保存的数据会保留。创建后将切换至新任务。</p>
+        {taskForm}
+        {message && <p role="alert">{message}</p>}
+        <button className="interview-button" disabled={creating} type="button" onClick={() => createDialog.current?.close()}>取消</button>
+      </dialog>
       {message ? <div className="panel"><p role="alert">{message}</p><button type="button" disabled={loading} onClick={() => void loadTask(snapshot.id)}>{loading ? "正在重试…" : "重试读取任务"}</button></div> : null}
       {activePage === "materials" ? <MaterialsPage taskId={snapshot.id} sources={snapshot.sources} claimCount={Math.max(snapshot.claims.length, confirmedClaimCounts[snapshot.id] ?? 0)} needsClaimRefresh={(confirmedClaimCounts[snapshot.id] ?? 0) > snapshot.claims.length} onClaimsGenerated={(count) => setConfirmedClaimCounts((previous) => ({ ...previous, [snapshot.id]: count }))} onReview={() => setActivePage("audit")} onChanged={() => refreshTask(snapshot.id)} /> : null}
       {activePage === "overview" ? <TaskOverviewPage snapshot={snapshot} onNavigate={setActivePage} /> : null}

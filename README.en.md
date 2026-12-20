@@ -15,11 +15,11 @@
 
 ## Walkthrough
 
-![Review a performance claim, answer two questions and check the cited code.](docs/media/demo.gif)
+![Review the claimed speedup from 5 seconds to 1, inspect the endpoint code and note which benchmark results are missing.](docs/media/demo.gif)
 
-[Watch MP4 · 22 s](docs/media/demo.mp4) · Recorded with the Chinese UI, sample data and mocked API responses.
+[Watch MP4 · 16 s](docs/media/demo.mp4) · Recorded with the Chinese UI, sample data and mocked API responses.
 
-Review a performance claim, answer two questions and check the cited code.
+Review the claimed speedup from 5 seconds to 1, inspect the endpoint code and note which benchmark results are missing.
 
 ## Example
 

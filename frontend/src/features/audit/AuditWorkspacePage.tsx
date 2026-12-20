@@ -49,6 +49,14 @@ function AuditConfirmDialog({ title, children, tone, confirmLabel, busy, error, 
 }
 
 export function AuditWorkspacePage({ snapshot, onChanged, operation, onOperationChange }: { snapshot: TaskSnapshot; onChanged: () => void | Promise<void>; operation?: AuditOperation | null; onOperationChange?: (value: AuditOperation | null, expectedId?: number) => void }) {
+  const [showDetails, setShowDetails] = useState(false);
+  const [filter, setFilter] = useState("全部");
+  const [query, setQuery] = useState("");
+  const statusLabel = (status: string) => status === "pending_review" ? "待审核" : status === "confirmed" ? "已接受" : "已拒绝";
+  const visibleClaims = snapshot.claims.filter(claim => {
+    const status = statusLabel(claim.status);
+    return (filter === "全部" || filter === status) && claim.text.toLowerCase().includes(query.trim().toLowerCase());
+  });
   const [selectedId, setSelectedId] = useState<number | null>(snapshot.audit.claim_id ?? snapshot.claims[0]?.id ?? null);
   const [evidence, setEvidence] = useState<Record<number, Evidence[]>>({});
   const [message, setMessage] = useState<string | null>(null);
@@ -168,27 +176,44 @@ export function AuditWorkspacePage({ snapshot, onChanged, operation, onOperation
       <fieldset disabled={blocked} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       {snapshot.audit.status === "created" ? <section className="panel action-panel"><h2>开始审核</h2><p>提取完成后，按主张逐条确认、拒绝或补充证据。</p><button className="primary-button" type="button" onClick={startAudit} disabled={busy || !snapshot.claims.length}>开始逐条审核</button></section> : null}
       <section className="audit-grid">
-        <article className="panel table-panel">
+        <article className={showDetails ? "panel table-panel expanded" : "panel table-panel compact"}>
           <div className="panel-title"><h2>能力主张</h2><span>共 {snapshot.claims.length} 条 · 待审核 {snapshot.claims.filter((claim) => claim.status === "pending_review").length} 条</span></div>
-          <div className="table-scroll"><table>
+          <div className="queue-tools">
+            <select aria-label="筛选审核状态" value={filter} onChange={event => setFilter(event.target.value)}>
+              {["全部", "待审核", "已接受", "已拒绝"].map(value => <option key={value} value={value}>{value} ({snapshot.claims.filter(c => value === "全部" || statusLabel(c.status) === value).length})</option>)}
+            </select>
+            <input type="search" aria-label="搜索主张" placeholder="搜索主张" value={query} onChange={event => setQuery(event.target.value)} />
+            <button type="button" aria-pressed={showDetails} onClick={() => setShowDetails(!showDetails)}>{showDetails ? "隐藏明细" : "显示明细"}</button>
+          </div>
+          {visibleClaims.length === 0 && snapshot.claims.length > 0 && <p className="audit-empty">没有符合条件的主张。</p>}
+          <div className="table-scroll" onKeyDown={event => {
+            if (blocked || event.altKey || event.ctrlKey || event.metaKey || !["j", "k"].includes(event.key)) return;
+            const index = visibleClaims.findIndex(claim => claim.id === selectedId);
+            const next = index + (event.key === "j" ? 1 : -1);
+            if (visibleClaims[next]) {
+              selectClaim(visibleClaims[next].id);
+              event.currentTarget.querySelectorAll<HTMLTableRowElement>("tbody tr").item(next)?.focus();
+            }
+          }}><table>
             <thead><tr><th>主张</th><th>证据数量</th><th>支持度</th><th>风险等级</th><th>审核状态</th><th>操作</th></tr></thead>
-            <tbody>{snapshot.claims.map((claim) => {
+            <tbody>{visibleClaims.map((claim, index) => {
               const claimAssessment = snapshot.assessments[String(claim.id)];
               const claimGate = snapshot.gates[String(claim.id)];
               const riskLabel = !claimAssessment || !claimGate ? "待评估" : claimGate.requires_review ? "需关注" : "低";
               const verdictTone = !claimAssessment ? "neutral" : claimAssessment.verdict === "strong" ? "primary" : claimAssessment.verdict === "conflict" ? "danger" : "warning";
-              return <tr key={claim.id} role="row" tabIndex={0} aria-selected={claim.id === selectedId} className={claim.id === selectedId ? "is-selected" : ""} onClick={() => selectClaim(claim.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectClaim(claim.id); } }}>
-                <td>{claim.text}</td><td><span className="audit-evidence-count">{claimAssessment?.links.length || 0}</span></td>
+              const groupStart = visibleClaims[index - 1]?.status !== claim.status;
+              return <tr key={claim.id} data-group={groupStart ? statusLabel(claim.status) : undefined} role="row" tabIndex={0} aria-selected={claim.id === selectedId} className={claim.id === selectedId ? "is-selected" : ""} onClick={() => selectClaim(claim.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectClaim(claim.id); } }}>
+                <td><span className="claim-text">{claim.text}</span></td><td><span className="audit-evidence-count">{claimAssessment?.links.length || 0}</span></td>
                 <td><span className={`audit-badge tone-${verdictTone}`}>{claimAssessment ? verdictLabel[claimAssessment.verdict] : "未判定"}</span></td>
                 <td><span className={`audit-badge tone-${riskLabel === "待评估" ? "neutral" : riskLabel === "需关注" ? "warning" : "primary"}`}>{riskLabel}</span></td>
-                <td><span className={`audit-badge tone-${claim.status === "pending_review" ? "neutral" : claim.status === "confirmed" ? "primary" : "danger"}`}>{claim.status === "pending_review" ? "待审核" : claim.status === "confirmed" ? "已接受" : "已拒绝"}</span></td>
+                <td><span className={`audit-badge tone-${claim.status === "pending_review" ? "neutral" : claim.status === "confirmed" ? "primary" : "danger"}`}>{statusLabel(claim.status)}</span></td>
                 <td><button className="audit-button audit-button-small" type="button" onClick={(event) => { event.stopPropagation(); selectClaim(claim.id); }}>查看</button></td>
               </tr>;
             })}</tbody>
           </table></div>
           {snapshot.claims.length === 0 ? <p className="audit-empty">还没有可审核的能力主张，请先返回材料中心提取。</p> : null}
         </article>
-        <article className="panel audit-detail">
+        <article className="panel audit-detail" key={selectedId}>
           <h2>主张详情</h2>
           {selectedClaim ? <>
             <div className="audit-claim-summary"><p className="detail-claim">{selectedClaim.text}</p><p className="muted-copy">来源：{selectedClaim.resume_locator}</p></div>
@@ -197,7 +222,7 @@ export function AuditWorkspacePage({ snapshot, onChanged, operation, onOperation
               <p>{assessment ? `支持程度：${verdictLabel[assessment.verdict]}。${assessment.rationale}` : "运行候选证据判定后，将显示支持程度与理由。"}</p>
             </section>
             {!assessment ? <button className="audit-button audit-button-primary" type="button" onClick={runAssessment} disabled={busy}>运行候选证据判定</button> : null}
-            {isCurrentAuditClaim ? <div className="audit-actions">
+            {isCurrentAuditClaim ? <div className={`audit-actions ${!assessment || !gate?.eligible || gate.requires_review ? "prioritize-evidence" : ""}`}>
               <div className="audit-decision-buttons" role="group" aria-label="人工审核"><span className="audit-decision-label">人工审核</span><div className="audit-decision-controls"><button className="audit-button audit-decision-button is-accept" type="button" onClick={acceptClaim} disabled={busy}>接受主张</button><button className="audit-button audit-decision-button is-reject" type="button" onClick={() => setConfirmReject(true)} disabled={busy}>拒绝主张</button></div></div>
               <div className="audit-secondary-actions"><button className="audit-text-action" type="button" aria-expanded={showSupplement} onClick={() => setShowSupplement(!showSupplement)} disabled={busy}>{showSupplement ? "收起补充证据" : "补充证据"}</button>{assessment && selectedClaim.status === "pending_review" ? <button className="audit-text-action" type="button" onClick={runAssessment} disabled={busy}>重新判定当前主张</button> : null}</div>
               {assessment && selectedClaim.status === "pending_review" ? <p className="audit-operation-note">重新判定更新支持程度与审核提示，不改变人工决定；有候选材料时会调用模型。</p> : null}

@@ -208,3 +208,18 @@ test("确认弹窗聚焦取消按钮，限制键盘焦点并支持 Escape 安全
   expect(reject).toHaveFocus();
   expect(fetchMock).not.toHaveBeenCalled();
 });
+
+test("筛选、展开明细和键盘浏览不会提交人工决定", () => {
+  const onChanged = vi.fn();
+  const other = { ...snapshot.claims[0], id: 2, text: "实现缓存", status: "confirmed" as const };
+  render(<AuditWorkspacePage snapshot={{ ...snapshot, claims: [...snapshot.claims, other] }} onChanged={onChanged} />);
+  fireEvent.click(screen.getByRole("button", { name: "显示明细" }));
+  expect(screen.getByRole("button", { name: "隐藏明细" })).toHaveAttribute("aria-pressed", "true");
+  fireEvent.keyDown(screen.getByRole("row", { name: /FastAPI/ }), { key: "j" });
+  expect(screen.getByRole("row", { name: /实现缓存/ })).toHaveAttribute("aria-selected", "true");
+  fireEvent.change(screen.getByLabelText("筛选审核状态"), { target: { value: "已接受" } });
+  expect(screen.queryByRole("row", { name: /FastAPI/ })).toBeNull();
+  fireEvent.change(screen.getByLabelText("搜索主张"), { target: { value: "不存在" } });
+  expect(screen.getByText("没有符合条件的主张。")).toBeInTheDocument();
+  expect(onChanged).not.toHaveBeenCalled();
+});
