@@ -29,10 +29,6 @@ class PasteTextRequest(BaseModel):
     text: str
 
 
-class UpdateClaimRequest(BaseModel):
-    status: str
-
-
 def create_tasks_router(
     repository: SQLiteRepository,
     audit_workflow: AuditWorkflow | None = None,
@@ -57,7 +53,7 @@ def create_tasks_router(
     @router.get("/{task_id}")
     def get_task(task_id: int) -> dict[str, object]:
         task = require_task(repository, task_id)
-        workflow = audit_workflow or AuditWorkflow(repository.database_path.with_name("workflow.db"))
+        workflow = audit_workflow or AuditWorkflow(repository.database_path)
         audit = workflow.current(task.id)
         claims = repository.list_claims(task.id)
         assessments, gates = repository.task_decisions(task.id)
@@ -150,17 +146,6 @@ def create_tasks_router(
         claims = repository.create_claims_once(task_id, candidates)
         return [claim_to_response(claim) for claim in claims]
 
-    @router.patch("/{task_id}/claims/{claim_id}")
-    def update_claim(task_id: int, claim_id: int, request: UpdateClaimRequest) -> dict[str, object]:
-        require_task(repository, task_id)
-        if request.status not in {"confirmed", "rejected", "pending_review"}:
-            raise HTTPException(status_code=422, detail="不支持的审核状态")
-        repository.update_claim_status(claim_id, request.status)
-        claim = next((item for item in repository.list_claims(task_id) if item.id == claim_id), None)
-        if claim is None:
-            raise HTTPException(status_code=404, detail="主张不存在")
-        return claim_to_response(claim)
-
     @router.get("/{task_id}/claims/{claim_id}/evidence")
     def claim_evidence(task_id: int, claim_id: int) -> list[dict[str, object]]:
         require_task(repository, task_id)
@@ -198,8 +183,7 @@ def create_tasks_router(
             assessment = replace(assessment, verdict="partial", rationale="当前引用仅来自补充说明，缺少项目材料佐证，不能认定为充分支持。")
 
         gate = decide_gate(assessment.verdict)
-        repository.save_assessment(assessment)
-        repository.save_gate_decision(claim.id, gate)
+        repository.save_assessment(assessment, gate)
         return {
             "evidence": [evidence_to_response(item) for item in candidates],
             "assessment": assessment_to_response(assessment),

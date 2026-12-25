@@ -13,7 +13,11 @@ def test_report_routes_return_json_and_markdown_after_review(tmp_path: Path) -> 
         json={"kind": "resume", "label": "简历", "text": "熟悉 FastAPI。"},
     )
     claim_id = client.post(f"/api/tasks/{task_id}/claims/generate").json()[0]["id"]
-    client.patch(f"/api/tasks/{task_id}/claims/{claim_id}", json={"status": "confirmed"})
+    client.post(f"/api/tasks/{task_id}/audit/start")
+    review = client.post(f"/api/tasks/{task_id}/audit/review", json={
+        "decision": "accepted", "claim_id": claim_id, "risk_acknowledged": True,
+    })
+    assert review.status_code == 200
 
     report = client.get(f"/api/tasks/{task_id}/report")
     markdown = client.get(f"/api/tasks/{task_id}/report.md")

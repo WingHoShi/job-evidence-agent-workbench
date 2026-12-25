@@ -205,10 +205,6 @@ class SQLiteRepository:
             )
             connection.execute("INSERT INTO audit_store.audit_events (task_id, event) VALUES (?, ?)", (task_id, f"主张 {claim_id} 已撤销审核，返回待审核"))
 
-    def update_claim_text(self, claim_id: int, text: str) -> None:
-        with self._connect() as connection:
-            connection.execute("UPDATE claims SET text = ? WHERE id = ?", (text, claim_id))
-
     def list_claims(self, task_id: int) -> list[Claim]:
         with self._connect() as connection:
             rows = connection.execute("SELECT id, task_id, text, resume_locator, capability_tags, status FROM claims WHERE task_id = ? ORDER BY id", (task_id,)).fetchall()
@@ -232,7 +228,7 @@ class SQLiteRepository:
                 gates[claim_id] = GateDecision(bool(eligible), bool(review), reason)
         return assessments, gates
 
-    def save_assessment(self, assessment: EvidenceAssessment) -> None:
+    def save_assessment(self, assessment: EvidenceAssessment, gate: GateDecision | None = None) -> None:
         with self._connect() as connection:
             connection.execute(
                 """INSERT INTO evidence_assessments (claim_id, links, verdict, rationale)
@@ -249,6 +245,9 @@ class SQLiteRepository:
                 ),
             )
 
+            if gate is not None:
+                self._save_gate(connection, assessment.claim_id, gate)
+
     def get_assessment(self, claim_id: int) -> EvidenceAssessment | None:
         with self._connect() as connection:
             row = connection.execute(
@@ -261,15 +260,19 @@ class SQLiteRepository:
 
     def save_gate_decision(self, claim_id: int, decision: GateDecision) -> None:
         with self._connect() as connection:
-            connection.execute(
-                """INSERT INTO gate_decisions (claim_id, eligible, requires_review, reason)
-                VALUES (?, ?, ?, ?)
-                ON CONFLICT(claim_id) DO UPDATE SET
-                    eligible = excluded.eligible,
-                    requires_review = excluded.requires_review,
-                    reason = excluded.reason""",
-                (claim_id, int(decision.eligible), int(decision.requires_review), decision.reason),
-            )
+            self._save_gate(connection, claim_id, decision)
+
+    @staticmethod
+    def _save_gate(connection: sqlite3.Connection, claim_id: int, decision: GateDecision) -> None:
+        connection.execute(
+            """INSERT INTO gate_decisions (claim_id, eligible, requires_review, reason)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(claim_id) DO UPDATE SET
+                eligible = excluded.eligible,
+                requires_review = excluded.requires_review,
+                reason = excluded.reason""",
+            (claim_id, int(decision.eligible), int(decision.requires_review), decision.reason),
+        )
 
     def get_gate_decision(self, claim_id: int) -> GateDecision | None:
         with self._connect() as connection:
@@ -323,10 +326,6 @@ class SQLiteRepository:
         if row is None:
             return None
         return InterviewSession(row[0], row[1], row[2], row[3], tuple(json.loads(row[4])), row[5], row[6])
-
-    def update_interview_status(self, session_id: int, status: str) -> None:
-        with self._connect() as connection:
-            connection.execute("UPDATE interviews SET status = ? WHERE id = ?", (status, session_id))
 
     def create_interview_turn(
         self, *, session_id: int, question: str, evidence_ids: tuple[int, ...]

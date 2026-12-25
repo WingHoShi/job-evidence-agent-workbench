@@ -140,3 +140,36 @@ def test_undo_transaction_rolls_back_business_state_if_event_write_fails(tmp_pat
     with pytest.raises(sqlite3.IntegrityError):
         SQLiteRepository(path).undo_claim_review(task_id, ids[0], tmp_path / "workflow.db")
     assert client.get(f"/api/tasks/{task_id}").json() == before
+
+
+def test_review_failures_do_not_mutate_or_advance(tmp_path):
+    import sqlite3
+    path = tmp_path / "workbench.sqlite3"
+    client = TestClient(create_app(database_path=path), raise_server_exceptions=False)
+    task, ids = _task_with_two_claims(client)
+    other, _ = _task_with_two_claims(client)
+    base = f"/api/tasks/{task}"
+    client.post(base + "/audit/start")
+    before = client.get(base).json()
+    for key in (other, task):
+        assert client.patch(f"/api/tasks/{key}/claims/{ids[0]}", json={"status": "confirmed"}).is_error
+    for text in (" ", "x" * (2**21 + 1)):
+        result = client.post(base + "/audit/review", json={"decision": "supplement", "supplemental_text": text})
+        assert result.status_code == 422
+    assert client.post(base + "/audit/review", json={"decision": "rejected", "edited_text": "changed"}).is_error
+    assert client.get(base).json() == before
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TRIGGER fail BEFORE UPDATE ON claims BEGIN SELECT RAISE(ABORT, 'test'); END")
+    assert client.post(base + "/audit/review", json={"decision": "rejected"}).is_error
+    assert client.get(base).json() == before
+
+
+def test_gate_failure_rolls_back_assessment(tmp_path):
+    import sqlite3
+    path = tmp_path / "workbench.sqlite3"
+    client = TestClient(create_app(database_path=path), raise_server_exceptions=False)
+    task, ids = _task_with_two_claims(client)
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TRIGGER fail BEFORE INSERT ON gate_decisions BEGIN SELECT RAISE(ABORT, 'test'); END")
+    assert client.post(f"/api/tasks/{task}/claims/{ids[0]}/assessment").status_code == 500
+    assert SQLiteRepository(path).get_assessment(ids[0]) is None

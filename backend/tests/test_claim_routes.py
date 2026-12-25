@@ -13,11 +13,15 @@ def test_claim_api_generates_resume_claims_and_updates_review_status(tmp_path: P
 
     generated = client.post(f"/api/tasks/{task_id}/claims/generate")
     claim_id = generated.json()[0]["id"]
-    updated = client.patch(f"/api/tasks/{task_id}/claims/{claim_id}", json={"status": "confirmed"})
+    client.post(f"/api/tasks/{task_id}/audit/start")
+    review = client.post(f"/api/tasks/{task_id}/audit/review", json={
+        "decision": "accepted", "claim_id": claim_id, "risk_acknowledged": True,
+    })
+    assert review.status_code == 200
 
     assert generated.status_code == 200
     assert generated.json()[0]["text"] == "熟悉 FastAPI 与 Docker。"
-    assert updated.json()["status"] == "confirmed"
+    assert client.get(f"/api/tasks/{task_id}").json()["claims"][0]["status"] == "confirmed"
 
 
 def test_uploaded_example_resume_generates_three_claims_without_altering_sources(tmp_path: Path) -> None:

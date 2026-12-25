@@ -31,7 +31,7 @@ def create_app(
         )
     )
     repository = SQLiteRepository(database_path or Path("data/workbench.sqlite3"))
-    audit_workflow = AuditWorkflow(repository.database_path.with_name("workflow.db"))
+    audit_workflow = AuditWorkflow(repository.database_path)
     app.include_router(
         create_tasks_router(repository, audit_workflow, config_store, runtime_model_client)
     )
