@@ -148,7 +148,7 @@ test("任务接口仍未确认报告就绪时保留同步提示，不误报已�
   fireEvent.click(screen.getByRole("button", { name: "审计报告" }));
   fireEvent.click(screen.getByRole("button", { name: "生成审计报告" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("报告已取得");
-  expect(screen.getByRole("button", { name: "模拟面试" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "模拟面试" })).toHaveAttribute("aria-disabled", "true");
   expect(screen.getByRole("heading", { name: "主张 1 · 虚构接口实现" })).toBeInTheDocument();
 });
 

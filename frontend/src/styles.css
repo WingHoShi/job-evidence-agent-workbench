@@ -535,3 +535,101 @@ button { transition: background .14s, border-color .14s; }
 }
 .audit-workspace .compact td:nth-child(5) { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
 .audit-workspace .compact tbody tr { scroll-margin-top: 36px; }
+
+/* Empty task start: keep the first action at the visual center of the workspace. */
+.task-start-layout {
+  width: min(100%, 780px);
+  min-height: calc(100dvh - 16px - 2 * clamp(20px, 2.5vw, 40px));
+  margin-inline: auto;
+  padding: 24px 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.task-start-header { margin: 0 auto 24px; width: min(100%, 620px); text-align: center; }
+.task-start-header .eyebrow { margin-bottom: 8px; color: #aeb7ff !important; font-size: 12px; letter-spacing: .04em; }
+.task-start-header h1 { margin: 0 0 10px; font-size: clamp(26px, 2.5vw, 32px); letter-spacing: -.025em; }
+.task-start-header > p:last-child { max-width: 540px; margin: 0 auto; color: var(--muted); line-height: 1.8; }
+.task-create-panel {
+  width: min(100%, 580px);
+  max-width: none;
+  margin: 0 auto;
+  padding: 24px 28px 28px;
+  gap: 16px;
+  border-color: #343842;
+  background: #191b20;
+}
+.task-create-panel h2 { font-size: 15px; }
+.task-create-panel form { gap: 10px; }
+.task-create-panel form label { color: var(--muted); font-size: 13px; font-weight: 500; }
+.task-create-panel input { min-height: 44px; padding: 10px 12px; border-color: #3b3e48; background: var(--canvas); }
+.task-create-panel .primary-button { width: 100%; margin-top: 4px; }
+.task-start-flow {
+  width: min(100%, 700px);
+  margin: 28px auto 0;
+  padding: 18px 0 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+  list-style: none;
+  border-top: 1px solid #292c33;
+}
+.task-start-flow li { min-width: 0; display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 7px; row-gap: 2px; }
+.task-start-flow li > span { color: #9aa4eb; font-size: 10px; font-variant-numeric: tabular-nums; }
+.task-start-flow strong { color: var(--text); font-size: 12px; font-weight: 600; }
+.task-start-flow small { grid-column: 2; color: var(--muted); font-size: 11px; line-height: 1.5; }
+
+.sidebar nav { gap: 3px; }
+.sidebar .nav-button { min-height: 38px; padding: 8px 12px; color: #c4c8d1; }
+.sidebar .nav-button:hover:not(.is-locked) { background: #1b1e25; }
+.sidebar .nav-button.active {
+  color: #f4f5ff;
+  background: #20232d;
+  box-shadow: inset 2px 0 #8792ff;
+}
+.sidebar .nav-button.active svg { color: #aab2ff; }
+.sidebar .nav-button.is-locked { color: #858a95; cursor: not-allowed; }
+.sidebar .nav-button.is-locked svg { opacity: .72; }
+.sidebar .nav-item small { margin: 0 8px 6px 40px; color: #9297a1; font-size: 11px; line-height: 1.5; }
+.sidebar .nav-button:focus-visible { outline: 2px solid #aab2ff; outline-offset: 2px; }
+.sidebar .task-switcher { gap: 7px; }
+.sidebar .task-switcher + nav { margin-top: 2px; }
+.sidebar .sidebar-settings { padding-top: 8px; }
+
+@media (max-height: 820px) {
+  .task-start-layout { padding-block: 16px; }
+  .task-start-header { margin-bottom: 18px; }
+  .task-start-flow { margin-top: 22px; padding-top: 14px; }
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-appearance="system"] {
+    color-scheme: light;
+    --canvas: #f3f6fb;
+    --surface: #ffffff;
+    --panel: #ffffff;
+    --primary: #3568b8;
+    --ink: #17243a;
+    --text: #354660;
+    --selected: #e8eef8;
+    --border: #d6deea;
+    --muted: #596b84;
+    --warning: #795700;
+    --danger: #a33440;
+    --success: #246b4c;
+  }
+  :root[data-appearance="system"] .sidebar { background: var(--surface); border-right: 1px solid var(--border); }
+  :root[data-appearance="system"] .brand strong svg { color: #27436c; background: #e8eef8; }
+  :root[data-appearance="system"] .workspace { background: var(--panel); border-color: var(--border); }
+  :root[data-appearance="system"] .task-start-header .eyebrow { color: #3d5f9c !important; }
+  :root[data-appearance="system"] .task-create-panel { border-color: var(--border); background: var(--surface); }
+  :root[data-appearance="system"] .task-create-panel input { border-color: #c4cfdf; background: #fff; }
+  :root[data-appearance="system"] .task-start-flow { border-top-color: var(--border); }
+  :root[data-appearance="system"] .task-start-flow li > span { color: #486cae; }
+  :root[data-appearance="system"] .sidebar .nav-button { color: #354660; }
+  :root[data-appearance="system"] .sidebar .nav-button:hover:not(.is-locked) { background: #f0f4fa; }
+  :root[data-appearance="system"] .sidebar .nav-button.active { color: #17243a; background: #e8eef8; box-shadow: inset 2px 0 #436ab5; }
+  :root[data-appearance="system"] .sidebar .nav-button.active svg { color: #3f68b3; }
+  :root[data-appearance="system"] .sidebar .nav-button.is-locked { color: #687890; }
+  :root[data-appearance="system"] .sidebar .nav-item small { color: #60718a; }
+}

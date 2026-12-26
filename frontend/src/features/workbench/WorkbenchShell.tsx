@@ -1,6 +1,7 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { Icon } from "../../Icon";
 import { ModelSettingsDialog } from "../setup/ModelSettingsDialog";
+import { AppearanceControl } from "./AppearanceControl";
 
 export type WorkspacePage = "overview" | "materials" | "audit" | "report" | "interview";
 
@@ -44,20 +45,23 @@ export function WorkbenchShell({ activePage, children, lockedPages = {}, onNavig
               <div className="nav-item" key={item.id}>
                 <button
                   aria-current={isActive ? "page" : undefined}
+                  aria-describedby={lockedReason ? `nav-${item.id}-reason` : undefined}
                   aria-disabled={lockedReason ? "true" : undefined}
-                  className={isActive ? "nav-button active" : "nav-button"}
-                  disabled={Boolean(lockedReason)}
-                  onClick={() => onNavigate(item.id)}
+                  className={`${isActive ? "nav-button active" : "nav-button"}${lockedReason ? " is-locked" : ""}`}
+                  onClick={() => { if (!lockedReason) onNavigate(item.id); }}
                   type="button"
                 >
                   <Icon name={item.id === "materials" ? "folder" : item.id} />{item.label}
                 </button>
-                {lockedReason ? <small>{lockedReason}</small> : null}
+                {lockedReason ? <small id={`nav-${item.id}-reason`}>{lockedReason}</small> : null}
               </div>
             );
           })}
         </nav>
-        <div className="sidebar-settings"><button ref={settingsButton} className="nav-button" type="button" aria-haspopup="dialog" onClick={() => setSettingsOpen(true)}><Icon name="settings" />模型设置</button></div>
+        <div className="sidebar-settings">
+          <AppearanceControl />
+          <button ref={settingsButton} className="nav-button" type="button" aria-haspopup="dialog" onClick={() => setSettingsOpen(true)}><Icon name="settings" />模型设置</button>
+        </div>
       </aside>
       <main className="workspace">{children}</main>
     </div>{settingsOpen ? <ModelSettingsDialog onClose={() => setSettingsOpen(false)} /> : null}</>

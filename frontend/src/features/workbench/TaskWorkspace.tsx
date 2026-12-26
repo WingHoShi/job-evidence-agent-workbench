@@ -165,20 +165,27 @@ export function TaskWorkspace({ initialTaskId }: { initialTaskId?: number }) {
   }
   if (!snapshot) {
     return (
-      <WorkbenchShell taskControls={taskControls} activePage="overview" onNavigate={() => undefined} lockedPages={{ materials: "创建任务后可导入材料", audit: "创建任务后可开始审核", report: "完成审核后可生成", interview: "完成审核并生成报告后可开始" }}>
-        <header className="page-header"><p className="eyebrow">开始使用</p><h1>新建求职任务</h1><p>创建一个任务后，再导入简历、岗位描述和项目材料。</p></header>
-        <section className="panel task-create-panel">
-          <h2>任务信息</h2>
-          {taskForm}
-          {message ? <p role="alert">{message}</p> : null}
-        </section>
+      <WorkbenchShell taskControls={taskControls} activePage="overview" onNavigate={() => undefined} lockedPages={{ materials: "创建任务后可导入材料", audit: "创建任务后可开始审核", report: "完成审核后可生成", interview: "审核和报告完成后可开始" }}>
+        <div className="task-start-layout">
+          <header className="page-header task-start-header"><p className="eyebrow">开始使用</p><h1>新建求职任务</h1><p>创建后依次导入材料、审核证据、生成报告，再开始模拟面试。</p></header>
+          <div className="panel task-create-panel">
+            {taskForm}
+            {message ? <p role="alert">{message}</p> : null}
+          </div>
+          <ol className="task-start-flow" aria-label="创建后的工作流程">
+            <li><span>01</span><strong>导入材料</strong><small>简历、岗位与项目</small></li>
+            <li><span>02</span><strong>审核证据</strong><small>逐条确认能力主张</small></li>
+            <li><span>03</span><strong>查看报告</strong><small>整理结论与依据</small></li>
+            <li><span>04</span><strong>模拟面试</strong><small>围绕证据练习表达</small></li>
+          </ol>
+        </div>
       </WorkbenchShell>
     );
   }
 
   const lockedPages = {
     ...(snapshot.audit.status === "completed" ? {} : { report: "完成审核后可生成" }),
-    ...(snapshot.report_ready ? {} : { interview: snapshot.audit.status === "completed" ? "生成报告后可开始" : "完成审核并生成报告后可开始" }),
+    ...(snapshot.report_ready ? {} : { interview: snapshot.audit.status === "completed" ? "报告生成后可开始" : "审核和报告完成后可开始" }),
   };
 
   return (

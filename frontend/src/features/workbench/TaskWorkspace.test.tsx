@@ -43,6 +43,9 @@ test("创建任务后刷新工作台仍能恢复同一任务", async () => {
     Promise.resolve(jsonResponse(url === "/api/tasks" ? { id: 9 } : savedTask)),
   ));
   const firstVisit = render(<TaskWorkspace />);
+  expect(screen.getByRole("heading", { name: "新建求职任务" })).toBeInTheDocument();
+  expect(screen.getByLabelText("任务名称")).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "任务名称" })).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("任务名称"), { target: { value: savedTask.name } });
   fireEvent.click(screen.getByRole("button", { name: "创建任务" }));
   await screen.findByRole("heading", { name: "材料中心" });
