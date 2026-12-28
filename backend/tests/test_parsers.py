@@ -81,3 +81,17 @@ def make_text_pdf(text: str) -> bytes:
         f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF".encode()
     )
     return bytes(output)
+
+
+def test_high_compression_docx_is_rejected_before_parser():
+    import zipfile
+    import pytest
+    from unittest.mock import patch
+    output = BytesIO()
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("word/document.xml", b"x" * (10 * 1024 * 1024 + 1))
+    assert len(output.getvalue()) < 2 * 1024 * 1024
+    with patch("job_evidence_agent.parsers.docx.Document") as document:
+        with pytest.raises(ValueError, match="解压"):
+            parse_docx(output.getvalue())
+    document.assert_not_called()

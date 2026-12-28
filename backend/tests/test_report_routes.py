@@ -29,6 +29,8 @@ def test_report_routes_return_json_and_markdown_after_review(tmp_path: Path) -> 
     assert "未导入岗位描述" in report.json()["jd_coverage"]
     assert markdown.status_code == 200
     assert "岗位匹配与证据审计报告" in markdown.text
+    assert client.post(f"/api/tasks/{task_id}/claims/{claim_id}/assessment").status_code == 409
+    assert client.get(f"/api/tasks/{task_id}").json()["assessments"] == {}
 
 
 def test_report_route_refuses_pending_review(tmp_path: Path) -> None:

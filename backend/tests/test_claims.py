@@ -10,7 +10,6 @@ from job_evidence_agent.parsers.markdown import parse_markdown
 def test_claim_extraction_uses_resume_only_and_attaches_capability_tags() -> None:
     claims = extract_resume_claims(
         [EvidenceChunk(1, 1, "熟悉 FastAPI 与 Docker Compose 部署。", "第 1 段", "zh")],
-        [EvidenceChunk(2, 2, "项目使用 React。", "README", "zh")],
     )
 
     assert [(claim.text, claim.capability_tags) for claim in claims] == [
@@ -20,7 +19,7 @@ def test_claim_extraction_uses_resume_only_and_attaches_capability_tags() -> Non
 
 def test_example_resume_extracts_three_separate_claims_with_section_locators() -> None:
     resume_path = Path(__file__).resolve().parents[2] / "examples" / "resume.md"
-    claims = extract_resume_claims(parse_markdown(resume_path.read_text(encoding="utf-8")), [])
+    claims = extract_resume_claims(parse_markdown(resume_path.read_text(encoding="utf-8")))
 
     assert [claim.text for claim in claims] == [
         "使用 FastAPI 提供健康检查接口，并通过 Docker Compose 编排本地服务。",
@@ -39,7 +38,7 @@ def test_example_resume_extracts_three_separate_claims_with_section_locators() -
     "熟悉 FastAPI。了解 Kubernetes。优化服务响应时间。",
 ])
 def test_numbered_lists_and_plain_sentences_are_individually_auditable(text: str) -> None:
-    claims = extract_resume_claims([EvidenceChunk(1, 1, text, "全文", "zh")], [])
+    claims = extract_resume_claims([EvidenceChunk(1, 1, text, "全文", "zh")])
 
     assert [claim.text for claim in claims] == [
         "熟悉 FastAPI。", "了解 Kubernetes。", "优化服务响应时间。",
@@ -49,7 +48,6 @@ def test_numbered_lists_and_plain_sentences_are_individually_auditable(text: str
 def test_wrapped_bullet_stays_together_without_creating_project_only_claims() -> None:
     claims = extract_resume_claims(
         [EvidenceChunk(1, 1, "- 使用 FastAPI 提供接口，并通过\n  Docker Compose 编排本地服务。\n- 了解 Kubernetes。", "项目经历", "zh")],
-        [EvidenceChunk(2, 2, "负责 React 前端开发。", "README", "zh")],
     )
 
     assert [claim.text for claim in claims] == [
@@ -60,7 +58,7 @@ def test_wrapped_bullet_stays_together_without_creating_project_only_claims() ->
 
 def test_plain_lines_without_sentence_punctuation_are_separate_claims() -> None:
     claims = extract_resume_claims(
-        [EvidenceChunk(1, 1, "熟悉 FastAPI\n了解 Kubernetes\n优化服务响应时间", "全文", "zh")], [],
+        [EvidenceChunk(1, 1, "熟悉 FastAPI\n了解 Kubernetes\n优化服务响应时间", "全文", "zh")],
     )
 
     assert [claim.text for claim in claims] == ["熟悉 FastAPI", "了解 Kubernetes", "优化服务响应时间"]

@@ -112,3 +112,16 @@ def test_zero_answer_finish_still_works_after_context_budget_failure(setup):
     finished = workflow.finish(session.id, "finish-key")
     assert finished.status == "completed"
     assert model.reviews == []
+
+
+def test_over_budget_review_finishes_without_model_and_allows_new_session(setup):
+    session = start(setup, count=1)
+    task, store, model, workflow = setup
+    session = workflow.answer(session.id, session.turns[0].id, "原始回答", "answer-key")
+    with store._connection(True) as connection:
+        connection.execute("UPDATE interview_v2_turns SET answer=? WHERE id=?", ("长" * 35000, session.turns[0].id))
+    completed = workflow.finish(session.id, "finish-key")
+    assert completed.status == "completed"
+    assert completed.review["turns"][0]["answer"] == "长" * 35000
+    assert "未调用模型" in completed.review["notice"] and model.reviews == []
+    assert workflow.start(task.id, "new-start-key", InterviewOptions(question_count=1)).id != session.id

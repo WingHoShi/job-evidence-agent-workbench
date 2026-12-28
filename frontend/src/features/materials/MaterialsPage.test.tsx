@@ -126,7 +126,7 @@ test("文件导入中锁定入口和材料类型，重复操作不会再发送�
 
 test("部分导入显示成功和跳过计数、错误条数，明细默认折叠且不重复累计失败", async () => {
   const onChanged = vi.fn();
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ imported_count: 2, skipped_paths: ["demo/.env", "demo/broken.pdf"], errors: ["demo/broken.pdf: 无法提取文本"] }))));
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ imported_count: 2, skipped_paths: ["demo/broken.pdf"], errors: ["demo/broken.pdf: 无法提取文本"] }))));
   render(<MaterialsPage taskId={7} sources={[]} onChanged={onChanged} />);
   fireEvent.change(screen.getByLabelText("批量选择文件"), { target: { files: ["app.py", "README.md", ".env", "broken.pdf"].map((name) => new File(["demo"], name)) } });
   const alert = await screen.findByRole("alert");
@@ -204,4 +204,25 @@ test("全部跳过时不伪装成功入库，错误明细可见且可重新选�
   expect(await screen.findByText("已导入 1 个文件")).toBeInTheDocument();
   expect(screen.queryByText("查看跳过与错误明细")).not.toBeInTheDocument();
   expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+
+test("目录上传先跳过大量依赖文件并保留合法文件", async () => {
+  const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ imported_count: 1, skipped_paths: [], errors: [] }) });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<MaterialsPage taskId={7} sources={[]} onChanged={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "项目目录" }));
+  const dependencies = Array.from({ length: 1001 }, (_, i) => {
+    const file = new File(["x"], `${i}.js`);
+    Object.defineProperty(file, "webkitRelativePath", { value: `demo/node_modules/${i}.js` });
+    return file;
+  });
+  const valid = new File(["ok"], "app.py");
+  Object.defineProperty(valid, "webkitRelativePath", { value: "demo/src/app.py" });
+  fireEvent.change(screen.getByLabelText("选择项目目录"), { target: { files: [...dependencies, valid] } });
+  expect(await screen.findByText("已导入 1 个文件，已跳过 1001 个文件")).toBeInTheDocument();
+  const form = fetchMock.mock.calls[0][1].body as FormData;
+  expect(form.getAll("files")).toHaveLength(1);
+  expect((form.get("files") as File).name).toBe("demo/src/app.py");
+  expect(screen.getAllByText(/路径或文件类型不允许/)).toHaveLength(1001);
 });

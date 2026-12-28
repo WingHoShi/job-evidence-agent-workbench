@@ -37,6 +37,7 @@ class ImportSummary:
     imported_count: int
     skipped_paths: list[str]
     errors: list[str] = field(default_factory=list)
+    sources: list = field(default_factory=list)
 
 
 def allowed_file(relative_path: str, size_bytes: int) -> bool:
@@ -59,9 +60,10 @@ def _allowed_path(relative_path: str) -> PurePosixPath | None:
 
 
 def import_sources(
-    *, repository: SQLiteRepository, task_id: int, kind: str, uploads: list[ImportUpload]
+    *, repository: SQLiteRepository, task_id: int, kind: str, uploads: list[ImportUpload], label: str | None = None
 ) -> ImportSummary:
     imported_count = 0
+    sources = []
     total_text_bytes = 0
     skipped_paths: list[str] = []
     errors: list[str] = []
@@ -91,19 +93,20 @@ def import_sources(
         if total_text_bytes + text_size > MAX_TEXT_BYTES_PER_IMPORT:
             skipped_paths.append(upload.relative_path)
             continue
-        repository.create_source(
+        source = repository.create_source(
             task_id=task_id,
             kind=kind,
-            label=path.name,
+            label=label if label is not None else path.name,
             relative_path=path.as_posix(),
             chunks=chunks,
         )
+        sources.append(source)
         total_text_bytes += text_size
         imported_count += 1
 
     if len(uploads) > MAX_FILES_PER_IMPORT:
         skipped_paths.extend(upload.relative_path for upload in uploads[MAX_FILES_PER_IMPORT:])
-    return ImportSummary(imported_count, skipped_paths, errors)
+    return ImportSummary(imported_count, skipped_paths, errors, sources)
 
 
 def normalize_relative_path(relative_path: str) -> str | None:

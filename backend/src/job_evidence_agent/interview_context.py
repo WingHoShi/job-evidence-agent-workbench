@@ -86,7 +86,17 @@ def build_question_input(snapshot, turns, target):
 
 
 def build_review_input(snapshot, turns):
-    return _fit_budget(ReviewInput(snapshot=snapshot, turns=turns), 30000)
+    relevant = snapshot.model_copy(deep=True)
+    answered = [turn for turn in turns if turn.answer is not None]
+    ids = {turn.claim_id for turn in answered}
+    relevant.claims = [claim for claim in relevant.claims if claim.id in ids]
+    for claim in relevant.claims:
+        for field in ("text", "rationale"):
+            value = getattr(claim, field)
+            if len(value) > 2000:
+                setattr(claim, field, value[:2000] + "[已缩减]")
+                relevant.truncated = True
+    return _fit_budget(ReviewInput(snapshot=relevant, turns=answered), 30000)
 
 
 def validate_question(value, context):

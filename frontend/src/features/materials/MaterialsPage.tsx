@@ -11,6 +11,23 @@ function isImportResult(value: unknown): value is ImportResult {
     && Array.isArray(result.errors) && result.errors.every((item) => typeof item === "string"));
 }
 
+const allowedExtensions = new Set([".cfg", ".docx", ".ini", ".js", ".json", ".jsx", ".md", ".pdf", ".py", ".toml", ".ts", ".tsx", ".txt", ".yaml", ".yml"]);
+const blockedDirectories = new Set([".git", ".venv", "__pycache__", "node_modules", "venv"]);
+export function filterUploads(files: File[]) {
+  const allowed: File[] = []; const skipped: string[] = [];
+  for (const file of files) {
+    const path = (file.webkitRelativePath || file.name).replaceAll("\\", "/");
+    const parts = path.split("/"); const name = parts[parts.length - 1];
+    const extension = name.includes(".") ? name.slice(name.lastIndexOf(".")).toLowerCase() : "";
+    let reason = "";
+    if (parts.some((part) => !part || part === "." || part === ".." || part.includes(":") || blockedDirectories.has(part.toLowerCase())) || name.toLowerCase() === ".env" || name.toLowerCase().startsWith(".env.") || (name !== "Dockerfile" && !allowedExtensions.has(extension))) reason = "路径或文件类型不允许";
+    else if (file.size > 2 * 1024 * 1024) reason = "超过 2 MB";
+    else if (allowed.length >= 200) reason = "超过 200 个文件";
+    if (reason) skipped.push(`${path}：${reason}`); else allowed.push(file);
+  }
+  return { allowed, skipped };
+}
+
 export function MaterialsPage({ taskId, sources, onChanged, claimCount = 0, onReview, needsClaimRefresh = false, onClaimsGenerated }: { taskId: number; sources: Source[]; onChanged: () => void | Promise<void>; claimCount?: number; onReview?: () => void; needsClaimRefresh?: boolean; onClaimsGenerated?: (count: number) => void }) {
   const [kind, setKind] = useState("project");
   const [importMode, setImportMode] = useState<"files" | "directory" | "text">("files");
@@ -59,9 +76,15 @@ export function MaterialsPage({ taskId, sources, onChanged, claimCount = 0, onRe
     const files = Array.from(input.files ?? []);
     if (!files.length || !begin(`正在导入 ${files.length} 个文件，请等待处理完成…`)) return;
     try {
+      const { allowed, skipped } = filterUploads(files);
+      if (!allowed.length) {
+        setResult({ imported_count: 0, skipped_paths: skipped, errors: [] });
+        setMessage(`没有可导入文件，已跳过 ${skipped.length} 个文件`);
+        return;
+      }
       const formData = new FormData();
       formData.append("kind", kind);
-      for (const file of files) formData.append("files", file, file.webkitRelativePath || file.name);
+      for (const file of allowed) formData.append("files", file, file.webkitRelativePath || file.name);
       const response = await fetch(`/api/tasks/${taskId}/sources/import`, { method: "POST", body: formData });
       const body = await response.json().catch(() => null);
       if (!response.ok) {
@@ -70,6 +93,7 @@ export function MaterialsPage({ taskId, sources, onChanged, claimCount = 0, onRe
         return;
       }
       if (!isImportResult(body)) { unknownImport(); return; }
+      body.skipped_paths = [...skipped, ...body.skipped_paths];
       setResult(body); setIsError(body.errors.length > 0);
       setMessage(`已导入 ${body.imported_count} 个文件${body.skipped_paths.length ? `，已跳过 ${body.skipped_paths.length} 个文件` : ""}${body.errors.length ? `；有 ${body.errors.length} 条错误信息` : ""}`);
       await refreshMaterials();

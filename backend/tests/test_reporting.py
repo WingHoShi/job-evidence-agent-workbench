@@ -137,3 +137,10 @@ def test_export_redacts_secrets_in_new_evidence_and_rationale_fields(tmp_path: P
     assert "private123" not in markdown
     assert "C:/Users/Syh" not in markdown
     assert "敏感信息已隐藏" in markdown
+
+
+def test_redaction_preserves_https_and_hides_windows_paths():
+    from job_evidence_agent.reporting import _safe_text
+    value = _safe_text(r"https://example.com/path C:\Users\person\file.txt")
+    assert "https://example.com/path" in value
+    assert r"C:\Users" not in value and "[本机路径已隐藏]" in value

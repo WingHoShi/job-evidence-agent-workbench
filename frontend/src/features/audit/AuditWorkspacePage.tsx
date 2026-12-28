@@ -221,7 +221,7 @@ export function AuditWorkspacePage({ snapshot, onChanged, operation, onOperation
               <h3>审核提示</h3><p className="audit-gate-reason">{gate?.reason || "尚未运行判定"}</p>
               <p>{assessment ? `支持程度：${verdictLabel[assessment.verdict]}。${assessment.rationale}` : "运行候选证据判定后，将显示支持程度与理由。"}</p>
             </section>
-            {!assessment ? <button className="audit-button audit-button-primary" type="button" onClick={runAssessment} disabled={busy}>运行候选证据判定</button> : null}
+            {!assessment && !snapshot.report_ready ? <button className="audit-button audit-button-primary" type="button" onClick={runAssessment} disabled={busy}>运行候选证据判定</button> : null}
             {isCurrentAuditClaim ? <div className={`audit-actions ${!assessment || !gate?.eligible || gate.requires_review ? "prioritize-evidence" : ""}`}>
               <div className="audit-decision-buttons" role="group" aria-label="人工审核"><span className="audit-decision-label">人工审核</span><div className="audit-decision-controls"><button className="audit-button audit-decision-button is-accept" type="button" onClick={acceptClaim} disabled={busy}>接受主张</button><button className="audit-button audit-decision-button is-reject" type="button" onClick={() => setConfirmReject(true)} disabled={busy}>拒绝主张</button></div></div>
               <div className="audit-secondary-actions"><button className="audit-text-action" type="button" aria-expanded={showSupplement} onClick={() => setShowSupplement(!showSupplement)} disabled={busy}>{showSupplement ? "收起补充证据" : "补充证据"}</button>{assessment && selectedClaim.status === "pending_review" ? <button className="audit-text-action" type="button" onClick={runAssessment} disabled={busy}>重新判定当前主张</button> : null}</div>

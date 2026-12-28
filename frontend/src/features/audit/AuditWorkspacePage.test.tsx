@@ -223,3 +223,12 @@ test("筛选、展开明细和键盘浏览不会提交人工决定", () => {
   expect(screen.getByText("没有符合条件的主张。")).toBeInTheDocument();
   expect(onChanged).not.toHaveBeenCalled();
 });
+
+
+test("报告生成后未判定的已接受主张不能再运行判定", () => {
+  const reviewed = { ...snapshot, report_ready: true, assessments: {}, gates: {},
+    claims: [{ ...snapshot.claims[0], status: "confirmed" }],
+    audit: { status: "completed", claim_id: null, events: [], recoverable: false } };
+  render(<AuditWorkspacePage snapshot={reviewed} onChanged={vi.fn()} />);
+  expect(screen.queryByRole("button", { name: "运行候选证据判定" })).not.toBeInTheDocument();
+});

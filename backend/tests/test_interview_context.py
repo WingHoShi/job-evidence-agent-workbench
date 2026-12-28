@@ -59,9 +59,9 @@ def test_budget_retains_current_answer_and_marks_truncation():
 
 def test_essential_input_too_large_fails_instead_of_losing_answer():
     context = snapshot()
-    context.claims[0].text = "长" * 31000
+    turn = TurnView(id=9, ordinal=1, claim_id=1, kind="main", followup_of_turn_id=None, question="如何实现？", answer="长" * 31000, evidence_ids=[])
     with pytest.raises(ValueError, match="上下文"):
-        build_review_input(context, [])
+        build_review_input(context, [turn])
 
 
 def test_second_budget_pass_keeps_previous_truncation_warning():

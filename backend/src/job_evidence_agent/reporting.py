@@ -177,7 +177,7 @@ def report_to_markdown(report: Report) -> str:
 
 def _safe_text(text: str) -> str:
     """隐藏不应随导出报告扩散的本机路径与常见密钥字面量。"""
-    text = re.sub(r"[A-Za-z]:[\\/][^\s）)]+", "[本机路径已隐藏]", text)
+    text = re.sub(r"(?<![A-Za-z0-9])[A-Za-z]:[\\/][^\s）)]+", "[本机路径已隐藏]", text)
     text = re.sub(r"\bsk-[A-Za-z0-9_-]{6,}\b", "[密钥已隐藏]", text)
     return re.sub(
         r"(?i)\b(api[_ -]?key|token|secret)\s*[:=]\s*\S+",

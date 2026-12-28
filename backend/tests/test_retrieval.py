@@ -41,3 +41,15 @@ def test_context_sources_cannot_crowd_out_project_evidence(tmp_path: Path) -> No
     repository.create_chunk(source_id=other.id, text="Kubernetes", locator="全文", language="en")
 
     assert [item.id for item in retrieve_evidence(repository, task.id, "Kubernetes")] == [chunk.id]
+
+
+def test_chinese_substrings_match_short_and_long_queries_with_source_isolation(tmp_path):
+    repository = SQLiteRepository(tmp_path / "chinese.db")
+    task = repository.create_task("检索")
+    source = repository.create_source(task_id=task.id, kind="project", label="项目", relative_path="a.txt")
+    chunk = repository.create_chunk(source_id=source.id, text="实现订单接口并优化数据库查询", locator="全文", language="zh")
+    other = repository.create_task("其他")
+    excluded = repository.create_source(task_id=other.id, kind="project", label="其他", relative_path="b.txt")
+    repository.create_chunk(source_id=excluded.id, text="实现订单接口并优化数据库查询", locator="全文", language="zh")
+    for query in ("数据库", "负责实现订单接口并优化数据库查询性能"):
+        assert [item.id for item in retrieve_evidence(repository, task.id, query)] == [chunk.id]
