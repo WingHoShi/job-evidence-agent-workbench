@@ -17,9 +17,9 @@
 
 Does the code prove that response time dropped from 5 seconds to 1? Inspect the endpoint, flag the missing benchmarks and practice answering an interview follow-up.
 
-[![Watch the 32-second Career Studio demo](docs/media/intro.webp)](docs/media/intro.mp4?raw=true)
+[![Watch the 32-second Career Studio demo](docs/media/intro.webp)](https://github.com/user-attachments/assets/bfcefc43-3750-4ba4-a547-52b1f7ad7f22)
 
-[Watch the demo · 32 s · 1080p](docs/media/intro.mp4?raw=true) · Chinese UI and captions, sample data and simulated API responses.
+[Watch the demo · 32 s · 1080p](https://github.com/user-attachments/assets/bfcefc43-3750-4ba4-a547-52b1f7ad7f22) · Chinese UI and captions, sample data and simulated API responses.
 
 ## Example
 
