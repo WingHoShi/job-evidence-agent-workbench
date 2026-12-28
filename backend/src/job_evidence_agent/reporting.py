@@ -62,8 +62,10 @@ def build_report(repository: SQLiteRepository, task_id: int) -> Report:
     if any(item.status not in {"confirmed", "rejected"} for item in claims):
         raise ReportNotReadyError("仍有待审核主张，不能生成正式报告")
     sources = repository.list_sources(task_id)
-    chunks = [(source, chunk) for source in sources for chunk in repository.list_chunks(source.id)]
-    evidence_by_id = {chunk.id: (source, chunk) for source, chunk in chunks if source.kind in {"project", "supplement"}}
+    evidence_by_id = {
+        chunk.id: (source, chunk) for source in sources if source.kind in {"project", "supplement"}
+        for chunk in repository.list_chunks(source.id)
+    }
     assessments, gates = repository.task_decisions(task_id)
     reviews = []
     for claim in claims:
@@ -116,7 +118,8 @@ def build_report(repository: SQLiteRepository, task_id: int) -> Report:
     confirmed = tuple((item.text, item.resume_locator) for item in claims if item.status == "confirmed")
     insufficient = tuple(claim.text for claim, item in zip(claims, reviews) if item.risk != "低")
     conflicts = tuple(item.text for item in reviews if item.verdict == "材料冲突")
-    requirements = _job_requirements(chunks, tuple(reviews))
+    jd_chunks = [(source, chunk) for source in sources if source.kind == "job_description" for chunk in repository.list_chunks(source.id)]
+    requirements = _job_requirements(jd_chunks, tuple(reviews)) if jd_chunks else ()
     jd_coverage = (
         "规则初筛：按岗位条目中的技术关键词关联简历主张，不代表岗位匹配率或完整语义分析；未识别条目需人工分析。"
         if any(source.kind == "job_description" for source in sources)
@@ -137,18 +140,17 @@ def _keywords(text: str) -> set[str]:
 def _job_requirements(chunks: list, reviews: tuple[ClaimReview, ...]) -> tuple[JobRequirement, ...]:
     requirements = []
     seen = set()
+    claim_keywords = {item.claim_id: _keywords(item.text) for item in reviews}
     for source, chunk in chunks:
-        if source.kind != "job_description":
-            continue
         for raw in re.split(r"[\n。；！？]+", chunk.text):
             text = re.sub(r"^\s*(?:[-*+•]\s+|\d+[.)、]\s*)", "", raw).strip()
             if not text or text.startswith("#") or text in seen:
                 continue
             seen.add(text)
             keywords = _keywords(text)
-            matched = [item for item in reviews if keywords & _keywords(item.text)]
+            matched = [item for item in reviews if not keywords.isdisjoint(claim_keywords[item.claim_id])]
             accepted = [item for item in matched if item.review_status == "人工已接受"]
-            covered = set().union(*(_keywords(item.text) for item in accepted if item.risk == "低"))
+            covered = set().union(*(claim_keywords[item.claim_id] for item in accepted if item.risk == "低"))
             if not keywords:
                 status = "待人工分析"
             elif accepted:

@@ -52,7 +52,7 @@ test("切换导入方式只展示当前入口并保留粘贴草稿与材料类�
 });
 
 test("切换到粘贴方式后按所选材料类型提交原内容", async () => {
-  const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
+  const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ id: 1, kind: "job_description", label: "岗位", relative_path: "pasted/岗位.txt" }) });
   vi.stubGlobal("fetch", fetchMock);
   render(<MaterialsPage taskId={7} sources={[]} onChanged={vi.fn()} />);
   fireEvent.change(screen.getByLabelText("材料类型"), { target: { value: "job_description" } });
@@ -65,6 +65,22 @@ test("切换到粘贴方式后按所选材料类型提交原内容", async () =>
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ kind: "job_description", label: "岗位", text: "开发知识库问答服务" }),
   });
+});
+
+test.each([
+  [200, {}, "未能确认本次导入结果"],
+  [422, { detail: [{ msg: "invalid" }] }, "粘贴材料导入失败"],
+] as const)("粘贴导入响应异常时保留草稿（%i）", async (status, body, message) => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status })));
+  const onChanged = vi.fn();
+  render(<MaterialsPage taskId={7} sources={[]} onChanged={onChanged} />);
+  fireEvent.click(screen.getByRole("button", { name: "粘贴文本" }));
+  fireEvent.change(screen.getByLabelText("材料名称"), { target: { value: "说明" } });
+  fireEvent.change(screen.getByLabelText("粘贴材料"), { target: { value: "保留草稿" } });
+  fireEvent.click(screen.getByRole("button", { name: "导入粘贴材料" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  expect(screen.getByLabelText("粘贴材料")).toHaveValue("保留草稿");
+  expect(onChanged).not.toHaveBeenCalled();
 });
 
 test("目录导入保留相对路径与文件内容", async () => {

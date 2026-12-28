@@ -37,6 +37,9 @@ def test_allowed_file_rejects_sensitive_binary_and_oversized_paths() -> None:
     assert not allowed_file("node_modules/react/index.js", 100)
     assert not allowed_file("assets/logo.png", 100)
     assert not allowed_file("C:/Users/Syh/secret.md", 100)
+    assert allowed_file(r"src\app.py", 100)
+    for path in ("/home/user/resume.md", r"\\server\share\a.txt", "a/./b.txt", "a//b.txt", "a.txt/"):
+        assert not allowed_file(path, 100)
     assert not allowed_file("large.md", 2 * 1024 * 1024 + 1)
 
 

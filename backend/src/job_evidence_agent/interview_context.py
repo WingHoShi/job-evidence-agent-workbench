@@ -18,7 +18,9 @@ def build_interview_snapshot(repository, task_id):
     for review in report.claim_reviews:
         if review.review_status != "人工已接受":
             continue
-        candidates = list(dict.fromkeys([item.chunk_id for item in review.evidence] + [item.id for item in retrieve_evidence(repository, task_id, review.text)]))
+        candidates = [item.chunk_id for item in review.evidence]
+        if len(candidates) < 3:
+            candidates.extend(item.id for item in retrieve_evidence(repository, task_id, review.text) if item.id not in candidates)
         evidence = []
         for chunk_id in candidates[:3]:
             if chunk_id not in legal:

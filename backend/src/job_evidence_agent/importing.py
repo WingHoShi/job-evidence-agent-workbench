@@ -110,13 +110,10 @@ def import_sources(
 
 
 def normalize_relative_path(relative_path: str) -> str | None:
-    candidate = relative_path.replace("\\", "/").strip("/")
-    if not candidate or candidate.startswith("/") or ":" in candidate:
+    candidate = relative_path.replace("\\", "/")
+    if ":" in candidate or any(part in {"", ".", ".."} for part in candidate.split("/")):
         return None
-    path = PurePosixPath(candidate)
-    if any(part in {"", ".", ".."} for part in path.parts):
-        return None
-    return path.as_posix()
+    return candidate
 
 
 def parse_content(relative_path: str, content: bytes):

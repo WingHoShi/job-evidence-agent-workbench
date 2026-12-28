@@ -46,6 +46,18 @@ def test_snapshot_excludes_resume_jd_cross_task_and_keeps_risk(tmp_path):
     assert "FastAPI" in context.jd
 
 
+def test_snapshot_skips_search_when_three_citations_fill_the_budget(tmp_path, monkeypatch):
+    repo = SQLiteRepository(tmp_path / "test.db")
+    task = repo.create_task("面试")
+    source = repo.create_source(task_id=task.id, kind="project", label="项目", relative_path="a.md")
+    ids = tuple(repo.create_chunk(source_id=source.id, text=str(i), locator="全文", language="en").id for i in range(3))
+    claim = repo.create_claim(Claim(0, task.id, "FastAPI", "简历", (), "confirmed"))
+    repo.save_assessment(EvidenceAssessment(claim.id, ids, "strong", "已核对"))
+    monkeypatch.setattr(repo, "search_chunks", lambda *args, **kwargs: pytest.fail("不应重复检索"))
+    context = build_interview_snapshot(repo, task.id)
+    assert tuple(item.id for item in context.claims[0].evidence) == ids
+
+
 def test_budget_retains_current_answer_and_marks_truncation():
     context = snapshot()
     context.claims[0].evidence[0].text = "大" * 25000

@@ -110,14 +110,17 @@ export function MaterialsPage({ taskId, sources, onChanged, claimCount = 0, onRe
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ kind, label, text }),
       });
-      const result = (await response.json().catch(() => null)) as { detail?: string } | null;
+      const result = (await response.json().catch(() => null)) as (Source & { detail?: unknown }) | null;
       if (!response.ok) {
         if (response.status >= 500) { unknownImport(); return; }
         setIsError(true);
-        setMessage(result?.detail || "粘贴材料导入失败，请检查后重试");
+        setMessage(typeof result?.detail === "string" ? result.detail : "粘贴材料导入失败，请检查后重试");
         return;
       }
-      if (!result) { unknownImport(); return; }
+      if (!result || !Number.isSafeInteger(result.id) || result.id <= 0 || result.kind !== kind
+        || result.label !== label.trim() || typeof result.relative_path !== "string" || !result.relative_path) {
+        unknownImport(); return;
+      }
       setLabel("");
       setText("");
       setMessage("粘贴材料已导入");

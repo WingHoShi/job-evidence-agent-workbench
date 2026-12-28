@@ -78,7 +78,12 @@ def test_report_flags_legacy_self_citations_and_cross_task_links(tmp_path: Path)
     assert repo.get_assessment(claim.id).verdict == "strong"
 
 
-def test_report_jd_screening_does_not_count_rejected_claims_as_coverage(tmp_path: Path) -> None:
+def test_report_jd_screening_does_not_count_rejected_claims_as_coverage(tmp_path: Path, monkeypatch) -> None:
+    from unittest.mock import Mock
+    from job_evidence_agent import reporting
+
+    keywords = Mock(wraps=reporting._keywords)
+    monkeypatch.setattr(reporting, "_keywords", keywords)
     repo = SQLiteRepository(tmp_path / "db.sqlite3")
     task = repo.create_task("岗位")
     source = repo.create_source(task_id=task.id, kind="job_description", label="岗位", relative_path="jd.md")
@@ -87,6 +92,7 @@ def test_report_jd_screening_does_not_count_rejected_claims_as_coverage(tmp_path
     repo.create_claim(Claim(0, task.id, "掌握 Kubernetes", "简历2", (), "rejected"))
     report = build_report(repo, task.id)
     assert "规则初筛" in report.jd_coverage
+    assert keywords.call_count == 5  # 两条主张和三条岗位要求各提取一次
     assert [item.status for item in report.jd_requirements] == ["有关联主张，证据待补", "仅有已拒绝主张", "待人工分析"]
     assert "不代表岗位匹配率" in report.jd_coverage
 
