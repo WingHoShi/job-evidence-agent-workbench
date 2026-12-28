@@ -2,115 +2,192 @@
 
 # Career Studio
 
-**Check résumé claims against project files and practice answering follow-up questions.**
+**Check résumé claims against project materials, then practice interviews around reviewed experience.**
 
 ![API · FastAPI](https://img.shields.io/badge/API-FastAPI-087F73?style=flat-square)
 ![Workflow · LangGraph](https://img.shields.io/badge/Workflow-LangGraph-455AB0?style=flat-square)
 ![Search · SQLite FTS5](https://img.shields.io/badge/Search-SQLite%20FTS5-24689B?style=flat-square)
 ![UI · React](https://img.shields.io/badge/UI-React-325B7C?style=flat-square)
 
-[简体中文](README.md) · **English**　|　[Walkthrough](#walkthrough) · [Example](#example) · [Quick start](#quick-start) · [Under the hood](#under-the-hood) · [Privacy](#privacy) · [FAQ](#faq)
+[简体中文](README.md) · **English**　|　[Download and install](#download-and-install) · [Features](#features) · [Example](#verification-example) · [First use](#first-use) · [Architecture](#architecture) · [FAQ](#faq)
 
 </div>
 
-## Walkthrough
+## Download and install
 
-Does the code prove that response time dropped from 5 seconds to 1? Inspect the endpoint, flag the missing benchmarks and practice answering an interview follow-up.
+**The current distribution is source code + Docker; there is no packaged installer or Release.** Get the source in either way:
 
-[![Watch the 32-second Career Studio demo](docs/media/intro.webp)](https://github.com/user-attachments/assets/bfcefc43-3750-4ba4-a547-52b1f7ad7f22)
+- [Download the main branch as a ZIP](https://github.com/WingHoShi/job-evidence-agent-workbench/archive/refs/heads/main.zip) and extract it; or
+- Clone the repository in a terminal:
 
-[Watch the demo · 32 s · 1080p](https://github.com/user-attachments/assets/bfcefc43-3750-4ba4-a547-52b1f7ad7f22) · Chinese UI and captions, sample data and simulated API responses.
+```sh
+git clone https://github.com/WingHoShi/job-evidence-agent-workbench.git
+cd job-evidence-agent-workbench
+```
 
-## Example
-
-> “Reduced service response time from 5 seconds to 1 second.”
->
-> That line appears in the [fictional résumé](examples/resume.md). What can a reviewer verify from the code alone?
-
-Here is a manual reading of the [sample service](examples/projects/health-service/src/app.py) alongside three claims in the résumé.
-
-| Claim | What the code shows | What a reviewer still needs |
-| --- | --- | --- |
-| Built a FastAPI health check | The `GET /health` route and its response | Evidence of personal contribution if authorship matters |
-| Deployed with Docker Compose | The route does not show deployment details | A Compose file or deployment log |
-| Cut response time from 5 s to 1 s | No timing measurements appear in the route | Comparable before-and-after measurements |
-
-**A possible follow-up** “Did the five seconds include the client's full wait, or only server processing time?” Actual questions depend on the materials and your answers.
-
-## Quick start
-
-Start Docker with Linux containers and Docker Compose. In Windows PowerShell, run this command from the repository root.
+You need Docker Desktop, or Docker Engine with Docker Compose, using Linux containers. The Windows launcher requires local Docker Desktop and Compose 2.24 or newer. The first build requires network access. On Windows, open PowerShell in the project root:
 
 ```powershell
 & '.\Start Workbench.cmd' -Build -InitializeInterviews
 ```
 
-The launcher builds the image and checks the interview tables. If initialization is needed, review the prompt. Entering `INITIALIZE` stops this app, backs up the database and adds the tables. The app restarts on success. Existing initialized instances skip this step. **On failure, keep the error output and backup. Do not delete data or repeatedly retry.**
+Interview tables need initialization on first use. Read the prompt first; only after you enter `INITIALIZE` will the launcher stop this project, back up the business database and add the tables. It restarts the app on success and skips initialization when already complete. **If initialization fails, keep the error output and backup; do not delete data or repeatedly retry.** For daily use, double-click `Start Workbench.cmd`; it does not automatically build or initialize.
+
+Open <http://127.0.0.1:8001> after startup. The health endpoint is <http://127.0.0.1:8001/api/health>. A healthy endpoint confirms the service is reachable, not that the model or interview workflow has been verified.
 
 <details>
-<summary>macOS, Linux or manual initialization</summary>
+<summary>macOS, Linux, or manual initialization</summary>
 
-Build the app and check its status.
+Build and start from the project root, then confirm the health endpoint responds and the business database exists:
 
 ```sh
 docker compose up -d --build
 docker compose ps
 ```
 
-Wait for <http://127.0.0.1:8001/api/health> to respond and confirm the database exists. To initialize interview tables on first installation, stop the app and run the migration. It backs up the database before adding tables.
+To enable interviews for the first time, stop the app and run the migration. It checks and backs up the business database before creating the interview tables.
 
 ```sh
 docker compose stop app
 docker compose run --rm --no-deps app python -m job_evidence_agent.migrate_interviews --database /app/data/workbench.sqlite3 --backup-dir /app/data/backups
 ```
 
-**Only after a successful migration**, start the app again.
+Restart **only after the migration succeeds**:
 
 ```sh
 docker compose up -d --no-build app
 ```
 
-If the migration fails, leave the app stopped and keep the logs and backup for diagnosis.
+On failure, leave the app stopped, keep the error output and backup, and investigate before proceeding. Do not delete the database. Daily startup does not require another migration. See the [deployment guide](docs/deployment.md).
 
 </details>
 
-1. Open <http://127.0.0.1:8001>. Enter an OpenAI-compatible chat endpoint, model name and personal API key. Testing the connection and saving settings each send a request. **Both may incur charges.**
-2. Create a task and import the [fictional résumé](examples/resume.md), [job description](examples/jd.md) and [health-service folder](examples/projects/health-service/) under their respective categories. No personal résumé or code execution is required.
-3. Extract the claims and inspect each supporting passage. Generate a report and accept at least one claim to unlock a text interview.
-4. The default interview has five questions, shown one at a time. End the session to review your original answers, follow-ups and citations. Both reports and interview reviews export to Markdown.
+## What is Career Studio?
 
-For daily use on Windows, double-click `Start Workbench.cmd`. See [deployment and recovery](docs/deployment.md) for other platforms and backups.
+Career Studio is a local, personal job-search workbench. It extracts claims from a résumé, retrieves relevant passages from project materials to help identify evidence and gaps, and lets you practice text interviews based on reviewed experience.
 
-## Under the hood
+It is intended for students and job seekers preparing project descriptions, checking résumé claims before applying, reviewing job requirements, or practicing follow-up questions. You remain responsible for judging whether the materials are accurate, demonstrate your contribution, and support the model conclusions. The interface is in Chinese.
 
-React and TypeScript provide the UI. The FastAPI backend uses LangGraph for separate [evidence review](backend/src/job_evidence_agent/workflows/audit.py) and [interview](backend/src/job_evidence_agent/workflows/interview.py) workflows.
+## Interface
 
-| Question | Design choice |
-| --- | --- |
-| Can a résumé serve as its own evidence? | [Retrieval](backend/src/job_evidence_agent/retrieval.py) searches project materials and supplemental notes only. Reciprocal rank fusion combines several SQLite FTS5 BM25 rankings. |
-| Does accepting a claim hide missing evidence? | [Evidence checks](backend/src/job_evidence_agent/gates.py) and human decisions stay separate. The report retains gaps and does not predict hiring odds. |
-| What if the model fails while generating the next question? | The app [saves submitted answers](backend/src/job_evidence_agent/interview_store.py) before asking for the next question. Retry generation without resubmitting a saved answer. |
+![Career Studio interface](docs/media/intro.webp)
 
-## Privacy
+The image uses sample data and simulated API responses. The example below illustrates a path from checking a claim to an interview follow-up; the [demo script](docs/demo-script.md) describes a full walkthrough.
 
-- This is a local, single-user app with a Chinese interface. **Reviews and interviews send relevant passages, job details and answers to your model provider.** Redact sensitive information before import and keep the service off the public internet.
-- Protect `data/` and `runtime-config/`. The latter contains a plaintext key in `model.env`. Review exports omit quoted passages by default but may still contain personal details in answers or paths.
-- Project files cannot establish authorship or skill. The app does not fetch GitHub repositories, execute imported code or submit job applications.
+## Features
+
+| Module | Input and action | Output and boundaries |
+| --- | --- | --- |
+| Task workbench | Create a task and inspect materials, the review queue and stages | Organizes materials, review, report and interview; locked stages show why |
+| Materials | Import a résumé, job description, project directory or pasted text | Parses and previews text and supports material search; imported code is not executed |
+| Claim extraction | Extract claims from the résumé | Keeps the original text for review; project files do not add new résumé claims |
+| Evidence and review | Retrieve project materials and supplemental notes for a claim; inspect passages, rationale and support | The résumé and job description are not evidence of ability; evidence decisions and human acceptance or rejection are recorded separately |
+| Audit report | Generate after every claim has been reviewed | Retains evidence, risks, gaps and human decisions; exports Markdown. Job comparison is a keyword-based preliminary screen, not a match rate or hiring probability |
+| Text interview | Start after generating a report and accepting at least one claim | Five questions by default, one at a time; answers are saved before the next question is generated, which can be retried on failure |
+| Review | Generate a question-by-question review after ending the interview | Compare original answers, suggestions and citations; export Markdown without quoted passages by default |
+
+## Verification example
+
+> “Reduced service response time from 5 seconds to 1 second.”
+>
+> This claim comes from the [fictional résumé](examples/resume.md). The table is a manual reading of the [sample endpoint](examples/projects/health-service/src/app.py), not an automated verification result.
+
+| Claim | What the code shows | What is still needed |
+| --- | --- | --- |
+| Built a FastAPI health check | The `GET /health` route and response | An account of personal contribution if claiming sole responsibility |
+| Deployed with Docker Compose | The endpoint does not describe deployment | A Compose file or deployment record |
+| Cut response time from 5 s to 1 s | The endpoint contains no measurements | Comparable before-and-after measurements |
+
+A possible follow-up: “Did the five seconds include the full client wait, or only server processing time?” Actual questions depend on the materials and answers. Accepting a claim does not supply missing evidence.
+
+## First use
+
+1. **Download** and extract the ZIP above, or use `git clone`.
+2. **Start** Docker and the workbench, initializing the interview tables on first use. Other platforms can follow the expandable instructions above.
+3. **Open** <http://127.0.0.1:8001> and check that the workbench is reachable.
+4. **Configure a model** with an OpenAI-compatible chat endpoint, model name and personal API key. Testing the connection and saving settings make separate real requests; **both may incur charges**.
+5. **Create a task and import** the [sample résumé](examples/resume.md), [sample job description](examples/jd.md) and [health-service project directory](examples/projects/health-service/) under their respective material types. No real résumé or execution of sample code is needed.
+6. **Extract and review** résumé claims. Check original text, candidate evidence and gaps, then accept or reject each claim. After adding materials, you can reassess the current claim; the human decision does not change its evidence support.
+7. **Generate a report and start an interview**: review every claim first and accept at least one. The default is five questions per session, shown one at a time; an answer is saved before the next question is generated.
+8. **End and review** the session, checking suggestions against original answers, follow-ups and citations. Reports and reviews can be exported as Markdown.
+
+Each task retains its first successfully extracted batch of claims. Create a new task after changing the résumé. See the [usage guide](docs/usage.md) for details.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U[User] --> UI[React + TypeScript]
+    UI --> API[FastAPI]
+    API --> A[LangGraph evidence review]
+    API --> I[LangGraph text interview]
+    A --> R[SQLite FTS5: BM25 + RRF]
+    R --> M[Project materials and notes]
+    A --> G[Evidence gates and human decisions]
+    I --> S[Interview sessions and answers]
+    A --> L[User-configured model provider]
+    I --> L
+    API --> D[SQLite data and workflow checkpoints]
+```
+
+- **Retrieval and evidence:** [retrieval.py](backend/src/job_evidence_agent/retrieval.py) produces multiple SQLite FTS5 BM25 rankings and combines them with RRF. No candidate evidence means no model call. Full support requires project material; supplemental notes alone can provide at most partial support.
+- **Separate decisions:** [gates.py](backend/src/job_evidence_agent/gates.py) separates deterministic evidence gates from human decisions. Accepting a risky claim does not erase its gaps.
+- **Workflows:** [audit.py](backend/src/job_evidence_agent/workflows/audit.py) and [interview.py](backend/src/job_evidence_agent/workflows/interview.py) organize review and interviews respectively. [interview_store.py](backend/src/job_evidence_agent/interview_store.py) persists interview state, keeping submitted answers if generating the next question fails.
+- **Job comparison:** Keyword rules provide a preliminary screen, not a semantic matching model or a hiring decision.
+
+## Project structure and documentation
+
+```text
+backend/src/job_evidence_agent/  API, retrieval, review and interview workflows
+frontend/                       React frontend
+examples/                       Fictional résumé, job description and project materials
+docs/                           Usage, deployment and demo documentation
+compose.yaml                    Local container configuration
+Start Workbench.cmd             Windows launcher
+```
+
+[Usage guide](docs/usage.md) · [Deployment, backup and recovery](docs/deployment.md) · [Demo script](docs/demo-script.md) · [Report an issue](https://github.com/WingHoShi/job-evidence-agent-workbench/issues) (guides are in Chinese)
+
+## Privacy and scope
+
+- The workbench is for local, single-user use. **Reviews and interviews send relevant materials, job details and answers to the configured model provider.** Redact sensitive information before import and keep the service off the public internet.
+- Protect `data/` and `runtime-config/`; the latter contains a plaintext API key in `model.env`. Databases, logs and exports may also contain personal information.
+- Review exports omit quoted source passages by default, but answers and source paths may contain private information. Check before sharing.
+- The tool cannot certify authorship, individual contribution or technical ability. It does not fetch GitHub repositories, execute imported code or submit applications.
 
 ## FAQ
 
 <details>
-<summary>What files can I import? What if an import is interrupted?</summary>
+<summary>What files are supported, and what if import is interrupted?</summary>
 
-Import Markdown, TXT, DOCX, text PDFs and common source files. The limits are 200 files per batch, 2 MB per file and 10 MB of extracted text in total. Refresh the materials list to check saved files and skipped items before retrying.
+Import Markdown, TXT, DOCX, text-based PDFs and common source files; scanned PDF OCR is not supported. Each batch is limited to 200 files, 2 MB per file and 10 MB of imported text. The importer skips `.env`, dependency directories and binaries, but cannot identify every secret. After interruption, refresh the materials list and check saved items and skip reasons before retrying.
 
 </details>
 
 <details>
-<summary>Can I update my résumé or resume an interview?</summary>
+<summary>How do I review an updated résumé or new evidence?</summary>
 
-Each task keeps the first successful batch of extracted claims. Create a new task for an updated résumé. Reopen an existing task to see submitted answers and saved reviews. Unsubmitted drafts may be lost. To unlock an interview, check table initialization, report generation and accepted claims.
+Create a new task and extract again after changing the résumé: a task retains its first successful batch of claims. After adding material, reassess the current claim to replace its support and gate result without changing the human review state. Review decisions cannot currently be undone after a report has been generated.
 
 </details>
 
-More guides in Chinese · [Usage](docs/usage.md) · [Demo script](docs/demo-script.md) · [Deployment and recovery](docs/deployment.md)
+<details>
+<summary>What if an interview is interrupted, the next question fails, or I cannot start?</summary>
+
+Reopen the original task to see submitted answers and saved reviews; unsubmitted drafts are not guaranteed to recover. If next-question generation fails, the submitted answer is already saved and generation can be retried. To start, check interview table initialization, report generation and acceptance of at least one claim.
+
+</details>
+
+<details>
+<summary>How do I back up and restore data?</summary>
+
+Stop the app and back up the complete `data/` and `runtime-config/` directories, including the business database and workflow checkpoints. If custom mounts are configured, first verify their actual paths. Before restoring an older backup, save the current data separately and account for records created since the backup; use a matching version. The migration business database backup does not replace a complete backup. See the [deployment guide](docs/deployment.md).
+
+</details>
+
+<details>
+<summary>What if the page or model configuration does not work?</summary>
+
+Check that the Docker Linux engine is ready and the port is correct, then inspect `docker compose ps` and `docker compose logs --tail 100 app`. For model configuration, check the base URL, model name, permissions, quota and API key; both connection tests and saving may incur charges. A healthy endpoint does not establish model availability.
+
+</details>

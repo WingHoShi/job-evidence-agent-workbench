@@ -9,110 +9,185 @@
 ![Search · SQLite FTS5](https://img.shields.io/badge/Search-SQLite%20FTS5-24689B?style=flat-square)
 ![UI · React](https://img.shields.io/badge/UI-React-325B7C?style=flat-square)
 
-**简体中文** · [English](README.en.md)　|　[动态演示](#动态演示) · [核验示例](#核验示例) · [快速开始](#快速开始) · [技术设计](#技术设计) · [隐私与使用范围](#隐私与使用范围) · [常见问题](#常见问题)
+**简体中文** · [English](README.en.md)　|　[下载与安装](#下载与安装) · [功能](#核心功能) · [示例](#核验示例) · [使用流程](#首次使用) · [架构](#技术架构) · [FAQ](#常见问题)
 
 </div>
 
-## 动态演示
+## 下载与安装
 
-响应时间从 5 秒降到 1 秒，接口代码能证明吗？核对证据，标出缺少的压测记录，再练习面试追问。
+**当前以源码 + Docker 方式分发，没有预打包安装程序或 Release。** 选择一种方式获取源码：
 
-[![观看 Career Studio 产品演示，时长 32 秒](docs/media/intro.webp)](https://github.com/user-attachments/assets/bfcefc43-3750-4ba4-a547-52b1f7ad7f22)
+- [下载 main 分支源码 ZIP](https://github.com/WingHoShi/job-evidence-agent-workbench/archive/refs/heads/main.zip)，解压后进入目录；或
+- 在终端克隆仓库：
 
-[观看演示 · 32 秒 · 1080p](https://github.com/user-attachments/assets/bfcefc43-3750-4ba4-a547-52b1f7ad7f22)　·　使用实际前端、示例数据和模拟接口。
+```sh
+git clone https://github.com/WingHoShi/job-evidence-agent-workbench.git
+cd job-evidence-agent-workbench
+```
 
-## 核验示例
-
-> “将服务响应时间从 5 秒优化至 1 秒。”
->
-> 这句话出自仓库的[虚构简历](examples/resume.md)。如果你只有一份接口代码，能证明多少？
-
-对照[示例服务](examples/projects/health-service/src/app.py)，可以把同一份简历里的说法拆开看。下表是对示例材料的人工解读。
-
-| 简历中的说法 | 现有材料能支持什么 | 还需要什么 |
-| --- | --- | --- |
-| 使用 FastAPI 提供健康检查接口 | 能找到 `GET /health` 和返回值 | 如果声称独立负责，还要说明个人贡献 |
-| 使用 Docker Compose 编排服务 | 接口代码没有说明部署方式 | Compose 文件或启动记录 |
-| 响应时间从 5 秒降至 1 秒 | 接口代码里没有测量结果 | 同一条件下的前后测试记录 |
-
-**可以怎样追问？** “那 5 秒是客户端等待的总时间，还是服务端处理请求的时间？” 这是示例问题，实际追问会随材料和回答变化。
-
-## 快速开始
-
-安装并启动 Docker，使用 Linux 容器和 Docker Compose。在仓库根目录打开 Windows PowerShell，执行以下命令。
+需要 Docker Desktop，或 Docker Engine 与 Docker Compose，并使用 Linux 容器。Windows 启动脚本要求本机 Docker Desktop 和 Compose 2.24 或更新版本。首次构建需要网络。Windows 用户在项目根目录打开 PowerShell：
 
 ```powershell
 & '.\Start Workbench.cmd' -Build -InitializeInterviews
 ```
 
-首次启动需要构建镜像并检查面试表。提示初始化时先阅读影响，输入 `INITIALIZE` 后才会停止本项目、备份数据库并添加面试表。成功后应用重新启动。已初始化的实例会跳过这一步。**若初始化失败，保留报错和备份，切勿删除数据或反复重试。**
+首次需要初始化面试表。先阅读脚本提示的影响；输入 `INITIALIZE` 后，脚本才会停止本项目、备份业务数据库并添加面试表，成功后重新启动。已初始化时跳过。**初始化失败时保留报错和备份，不要删除数据或反复重试。** 日常使用可双击 `Start Workbench.cmd`；它不会自动构建或初始化。
+
+启动后访问 <http://127.0.0.1:8001>，健康检查为 <http://127.0.0.1:8001/api/health>。健康检查只说明服务入口可用，不代表模型和面试流程已经验证。
 
 <details>
 <summary>macOS、Linux 或手动初始化</summary>
 
-在项目根目录执行以下命令。
+在项目根目录构建并启动，确认健康检查返回状态、业务数据库已建立：
 
-```powershell
+```sh
 docker compose up -d --build
 docker compose ps
 ```
 
-确认 <http://127.0.0.1:8001/api/health> 能显示状态信息，再进行初始化。
+首次启用面试时，停止应用并运行迁移。迁移先检查并备份业务数据库，然后创建面试表。
 
-这一步用于启用模拟面试，只需在首次安装时完成。先停止应用，再运行初始化命令；命令会先检查并备份已有业务数据。
-
-```powershell
+```sh
 docker compose stop app
 docker compose run --rm --no-deps app python -m job_evidence_agent.migrate_interviews --database /app/data/workbench.sqlite3 --backup-dir /app/data/backups
 ```
 
-**仅在命令成功后**继续启动应用。
+**仅在迁移成功后**重新启动：
 
-```powershell
+```sh
 docker compose up -d --no-build app
 ```
 
-如果初始化失败，保留报错和备份，先排查原因，不继续后续启动命令，也不要删除数据库。日常启动无需重复初始化。
+失败时保持停止，保留报错和备份，先排查原因，不要删除数据库。日常无需重复初始化。更多说明见[部署指南](docs/deployment.md)。
 
 </details>
 
-1. 打开 <http://127.0.0.1:8001>，填写兼容 OpenAI 聊天接口的地址、模型名和个人 API Key。测试连接与保存配置分别发起请求，**均可能计费**。
-2. 创建任务，分别导入[虚构简历](examples/resume.md)、[示例岗位](examples/jd.md)与 [health-service 目录](examples/projects/health-service/)。无需提供真实简历，也不用运行示例代码。
-3. 提取简历表述，核对原文并逐条审核。生成报告且至少接受一条表述后，即可开始文字面试。
-4. 默认每轮 5 题，每次展示一题。结束后对照原回答、追问与引用复盘。报告与复盘均可导出 Markdown。
+## 产品定位
 
-日常使用双击 `Start Workbench.cmd`。其他平台的启动命令、备份和问题排查见[部署指南](docs/deployment.md)。
+Career Studio 是一个面向个人本地使用的求职工作台：从简历中提取需要核对的表述，检索项目材料中的相关片段，帮助你发现证据和缺口，再用已审核经历练习文字面试。
 
-## 技术设计
+它适合整理项目经历的学生和求职者，也适合在投递前检查简历说法、梳理岗位要求或演练面试追问。你始终需要判断材料是否真实、是否能说明自己的贡献，以及模型结论是否合理。
 
-前端使用 React 和 TypeScript，后端使用 FastAPI。LangGraph 分别组织[证据审核](backend/src/job_evidence_agent/workflows/audit.py)与[面试流程](backend/src/job_evidence_agent/workflows/interview.py)。
+## 界面展示
 
-| 设计问题 | 实现 |
-| --- | --- |
-| 简历会不会被当成自身的证明？ | [检索模块](backend/src/job_evidence_agent/retrieval.py)只搜索项目材料和补充说明。SQLite FTS5 产生多组 BM25 排名，再用 RRF 融合。 |
-| 人工接受了某条表述，证据不足的提醒还在吗？ | [证据判定](backend/src/job_evidence_agent/gates.py)和人工决定分开记录。报告保留材料缺口，岗位对照不输出录用概率。 |
-| 模型生成下一题时失败怎么办？ | 先[保存已提交的回答](backend/src/job_evidence_agent/interview_store.py)，再请求下一题。重试生成时无需重复提交已保存的内容。 |
+![Career Studio 界面展示](docs/media/intro.webp)
+
+上图使用示例数据和模拟接口。以下核验示例展示了一条说法如何从材料检查走向面试追问；[演示脚本](docs/demo-script.md)提供完整演示步骤。
+
+## 核心功能
+
+| 模块 | 输入与操作 | 输出与边界 |
+| --- | --- | --- |
+| 任务工作台 | 创建任务，查看材料、待审核队列和阶段状态 | 按材料、审核、报告、面试组织流程；未满足条件时显示锁定原因 |
+| 材料中心 | 导入简历、岗位描述、项目目录或粘贴文本 | 解析并预览文本，可搜索材料；不执行导入的代码 |
+| 表述提取 | 从简历生成待审核主张 | 保留原文供核对；项目文件不会凭空新增简历经历 |
+| 证据检索与审核 | 对主张检索项目材料和补充说明，查看候选片段、理由和支持度 | 简历和岗位描述不作为能力证明；证据判定和人工接受或拒绝分开记录 |
+| 审核报告 | 全部主张审核完成后生成 | 保留证据、风险、缺口和人工决定，可导出 Markdown；岗位对照是关键词初筛，不输出匹配率或录用概率 |
+| 文字模拟面试 | 生成报告且至少接受一条主张后开始 | 默认 5 题，每次一题；回答先保存再生成下一题，失败后可重试生成 |
+| 复盘 | 结束面试后生成逐题复盘 | 对照原回答、建议和材料引用；可导出 Markdown，默认不附引用原文 |
+
+## 核验示例
+
+> “将服务响应时间从 5 秒优化至 1 秒。”
+>
+> 这句话来自[虚构简历](examples/resume.md)。下面是对[示例接口代码](examples/projects/health-service/src/app.py)的人工解读，不是自动验证结果。
+
+| 简历中的说法 | 现有代码能支持什么 | 还需要什么 |
+| --- | --- | --- |
+| 使用 FastAPI 提供健康检查接口 | 能找到 `GET /health` 和返回值 | 如声称独立负责，还要说明个人贡献 |
+| 使用 Docker Compose 编排服务 | 接口代码没有说明部署方式 | Compose 文件或启动记录 |
+| 响应时间从 5 秒降至 1 秒 | 接口代码没有测量结果 | 同一条件下的前后测试记录 |
+
+可以追问：“那 5 秒是客户端等待的总时间，还是服务端处理请求的时间？” 实际问题会随材料和回答变化。即使接受某条表述，也不代表缺失的证据已经出现。
+
+## 首次使用
+
+1. **下载**上面的 ZIP 并解压，或使用 `git clone`。
+2. **启动** Docker 和工作台，首次初始化面试表。其他系统使用上方折叠步骤。
+3. **打开页面** <http://127.0.0.1:8001>，确认工作台可访问。
+4. **配置模型**：填写兼容 OpenAI 聊天接口的地址、模型名和个人 API Key。测试连接与保存配置分别发起真实请求，**均可能计费**。
+5. **创建任务并导入**[示例简历](examples/resume.md)、[示例岗位](examples/jd.md)和 [health-service 项目目录](examples/projects/health-service/)，分别选择对应材料类型。无需真实简历，也不用运行示例代码。
+6. **提取并审核**简历表述，核对原文、候选证据与缺口，逐条接受或拒绝。材料更新后可重新判定当前主张；人工决定不会改变证据支持度。
+7. **生成报告并开始面试**：全部主张审核完成后生成报告，至少接受一条才能开始。默认每轮 5 题、每次展示一题；回答提交后再生成下一题。
+8. **结束并复盘**：对照原回答、追问和引用检查建议，报告及复盘均可导出 Markdown。
+
+每个任务只保留首次成功提取的一批主张；简历修改后应新建任务。详细操作见[使用指南](docs/usage.md)。
+
+## 技术架构
+
+```mermaid
+flowchart LR
+    U[用户] --> UI[React + TypeScript]
+    UI --> API[FastAPI]
+    API --> A[LangGraph 证据审核]
+    API --> I[LangGraph 文字面试]
+    A --> R[SQLite FTS5: BM25 + RRF]
+    R --> M[项目材料与补充说明]
+    A --> G[证据门禁与人工决定]
+    I --> S[面试会话与回答存储]
+    A --> L[用户配置的模型服务]
+    I --> L
+    API --> D[SQLite 数据与工作流检查点]
+```
+
+- **检索与证据**：[retrieval.py](backend/src/job_evidence_agent/retrieval.py) 使用 SQLite FTS5 生成多组 BM25 排名，再用 RRF 融合。没有候选证据时不调用模型；充分支持需要项目材料，仅有补充说明最多为部分支持。
+- **独立判定**：[gates.py](backend/src/job_evidence_agent/gates.py) 将确定性证据门禁与人工决定分开，接受有风险的表述不会抹去缺口。
+- **工作流**：[audit.py](backend/src/job_evidence_agent/workflows/audit.py) 与 [interview.py](backend/src/job_evidence_agent/workflows/interview.py) 分别组织审核和面试。[interview_store.py](backend/src/job_evidence_agent/interview_store.py) 持久化面试状态，下一题生成失败时已提交回答仍保留。
+- **岗位对照**：使用关键词规则辅助初筛，不是语义匹配模型，也不是招聘结论。
+
+## 项目结构与文档
+
+```text
+backend/src/job_evidence_agent/  API、检索、审核和面试工作流
+frontend/                       React 前端
+examples/                       虚构简历、岗位和项目材料
+docs/                           使用、部署和演示说明
+compose.yaml                    本地容器配置
+Start Workbench.cmd             Windows 启动入口
+```
+
+[使用指南](docs/usage.md) · [部署、备份与恢复](docs/deployment.md) · [演示脚本](docs/demo-script.md) · [反馈问题](https://github.com/WingHoShi/job-evidence-agent-workbench/issues)
 
 ## 隐私与使用范围
 
-- 面向个人本地使用，**审核和面试会把相关材料、岗位内容和回答发送给配置的模型服务商**。导入前先脱敏，勿将服务暴露到公网。
-- 保护 `data/` 与 `runtime-config/`。后者的 `model.env` 包含明文密钥。导出复盘默认不附引用原文，回答和来源路径仍可能包含个人信息。
-- 工具可以帮助核对项目事实，无法认证代码作者、个人贡献或技术水平。它不会自动拉取 GitHub、执行导入的代码或替你投递。
+- 工作台面向本地单用户；**审核和面试会向配置的模型服务商发送相关材料、岗位内容和回答**。导入前脱敏，勿将服务暴露到公网。
+- 保护 `data/` 和 `runtime-config/`；后者的 `model.env` 包含明文 API Key。数据库、日志和导出也可能包含个人信息。
+- 复盘导出默认不附引用原文，但回答与来源路径仍可能包含隐私，分享前请检查。
+- 工具不能认证代码作者、个人贡献或技术水平；不会自动拉取 GitHub、执行导入代码或代为投递。
 
 ## 常见问题
 
 <details>
 <summary>支持哪些文件？导入中断怎么办？</summary>
 
-支持 Markdown、TXT、DOCX、文本 PDF 和常见源码文本。单次最多 200 个文件，每个不超过 2 MB，入库文本合计不超过 10 MB。结果不确定时先刷新材料列表，核对已保存内容和跳过原因。
+支持 Markdown、TXT、DOCX、可复制文本 PDF 和常见源码文本；不支持扫描 PDF 的 OCR。单次最多 200 个文件，每个不超过 2 MB，单次入库文本合计不超过 10 MB。系统跳过 `.env`、依赖目录和二进制文件，但不能识别所有秘密。中断后先刷新材料列表，核对已保存内容和跳过原因，再决定是否重试。
 
 </details>
 
 <details>
-<summary>更新简历后如何重新审核？面试中断如何继续？</summary>
+<summary>修改简历或添加证据后，如何重新审核？</summary>
 
-每个任务只保留首次成功提取的一批表述。简历有修改时另建任务。重新打开原任务可以查看已提交的回答与已保存的复盘，未提交的草稿可能丢失。无法开始面试时检查面试表、报告和人工接受记录。
+简历修改后新建任务并重新提取；每个任务只保留首次成功提取的一批主张。补充材料后可对当前主张重新判定，替换该条支持度和门禁，但不改变人工审核状态。已生成报告的任务暂不允许撤销审核。
 
 </details>
 
-[使用指南](docs/usage.md) · [演示脚本](docs/demo-script.md) · [部署与恢复](docs/deployment.md)
+<details>
+<summary>面试中断、下一题失败或无法开始怎么办？</summary>
+
+重新打开原任务可查看已提交回答和已保存复盘；未提交草稿不保证恢复。下一题生成失败时，已提交回答已保存，可重试生成。无法开始时检查面试表是否初始化、报告是否生成，以及是否至少接受一条主张。
+
+</details>
+
+<details>
+<summary>如何备份与恢复？</summary>
+
+停止应用后备份完整的 `data/` 与 `runtime-config/`，包括业务库和工作流检查点；若配置了自定义挂载目录，应先确认实际路径。恢复旧备份前另存当前数据，确认备份后新增记录可能丢失，并使用匹配的版本。迁移生成的业务库备份不能替代完整备份。详见[部署指南](docs/deployment.md)。
+
+</details>
+
+<details>
+<summary>页面无法打开或模型配置失败怎么办？</summary>
+
+确认 Docker 的 Linux 引擎已就绪、端口正确，并查看 `docker compose ps` 和 `docker compose logs --tail 100 app`。模型配置则检查 Base URL、模型名称、权限、额度和 API Key；连接测试和保存都可能产生费用。健康检查成功不等于模型可用。
+
+</details>
