@@ -34,9 +34,8 @@ def _claim_texts(text: str) -> list[str]:
 
 
 def extract_resume_claims(
-    resume_chunks: list[EvidenceChunk], project_chunks: list[EvidenceChunk]
+    resume_chunks: list[EvidenceChunk]
 ) -> list[Claim]:
-    del project_chunks
     claims: list[Claim] = []
     for chunk in resume_chunks:
         texts = _claim_texts(chunk.text)

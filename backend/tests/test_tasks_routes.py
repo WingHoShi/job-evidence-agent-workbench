@@ -114,3 +114,23 @@ def test_task_detail_exposes_report_ready_snapshot(tmp_path: Path) -> None:
     SQLiteRepository(database_path).mark_report_generated(task_id)
 
     assert client.get(f"/api/tasks/{task_id}").json()["report_ready"] is True
+
+
+def test_paste_returns_its_own_source_when_another_request_interleaves(tmp_path, monkeypatch):
+    from job_evidence_agent.database import SQLiteRepository
+    original = SQLiteRepository.create_source
+    injected = False
+    def interleaved(self, **kwargs):
+        nonlocal injected
+        source = original(self, **kwargs)
+        if not injected:
+            injected = True
+            original(self, task_id=kwargs["task_id"], kind="project", label="其他文件", relative_path="other.txt")
+        return source
+    monkeypatch.setattr(SQLiteRepository, "create_source", interleaved)
+    client = TestClient(create_app(database_path=tmp_path / "test.db"))
+    task_id = client.post("/api/tasks", json={"name": "并发"}).json()["id"]
+    response = client.post(f"/api/tasks/{task_id}/sources/text", json={"kind": "resume", "label": "我的简历", "text": "内容"})
+    sources = client.get(f"/api/tasks/{task_id}").json()["sources"]
+    assert response.json()["id"] == sources[0]["id"]
+    assert [source["label"] for source in sources] == ["我的简历", "其他文件"]

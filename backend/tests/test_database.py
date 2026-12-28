@@ -75,7 +75,6 @@ def test_task_sources_and_chunks_survive_repository_restart(tmp_path: Path) -> N
         locator="第 1 段",
         language="zh",
     )
-    repository.update_task_status(task.id, "ready")
 
     restarted_repository = SQLiteRepository(database_path)
     restored_task = restarted_repository.get_task(task.id)
@@ -84,7 +83,7 @@ def test_task_sources_and_chunks_survive_repository_restart(tmp_path: Path) -> N
 
     assert restored_task is not None
     assert restored_task.name == "后端开发工程师"
-    assert restored_task.status == "ready"
+    assert restored_task.status == "draft"
     assert [(item.label, item.relative_path) for item in restored_sources] == [
         ("我的简历.md", "resume.md")
     ]

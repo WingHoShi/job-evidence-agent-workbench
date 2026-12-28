@@ -116,18 +116,11 @@ def create_tasks_router(
             task_id=task_id,
             kind=request.kind,
             uploads=[ImportUpload(relative_path, request.text.encode("utf-8"))],
+            label=label,
         )
         if summary.imported_count != 1:
             raise HTTPException(status_code=422, detail="材料内容无法导入")
-        source = repository.list_sources(task_id)[-1]
-        repository.update_source_label(source.id, label)
-        source = Source(
-            id=source.id,
-            task_id=source.task_id,
-            kind=source.kind,
-            label=label,
-            relative_path=source.relative_path,
-        )
+        source = summary.sources[0]
         return source_to_response(source)
 
     @router.post("/{task_id}/claims/generate")
@@ -140,7 +133,7 @@ def create_tasks_router(
         if not any(source.kind == "resume" for source in sources):
             raise HTTPException(status_code=422, detail="请先导入简历，再提取能力主张。")
         resume_chunks = [chunk for source in sources if source.kind == "resume" for chunk in repository.list_chunks(source.id)]
-        candidates = extract_resume_claims(resume_chunks, [])
+        candidates = extract_resume_claims(resume_chunks)
         if not candidates:
             raise HTTPException(status_code=422, detail="未找到可提取的简历表述，请检查简历的解析内容。")
         claims = repository.create_claims_once(task_id, candidates)
@@ -161,6 +154,8 @@ def create_tasks_router(
         if claim is None:
             raise HTTPException(status_code=404, detail="主张不存在")
 
+        if repository.has_generated_report(task_id):
+            raise HTTPException(status_code=409, detail="任务已生成报告，不能修改判定")
         candidates = retrieve_evidence(repository, task_id, claim.text)
         config = config_store.get() if config_store else None
         if candidates and config is not None and hasattr(assessment_client, "assess_evidence"):
@@ -183,7 +178,10 @@ def create_tasks_router(
             assessment = replace(assessment, verdict="partial", rationale="当前引用仅来自补充说明，缺少项目材料佐证，不能认定为充分支持。")
 
         gate = decide_gate(assessment.verdict)
-        repository.save_assessment(assessment, gate)
+        try:
+            repository.save_assessment(assessment, gate)
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
         return {
             "evidence": [evidence_to_response(item) for item in candidates],
             "assessment": assessment_to_response(assessment),

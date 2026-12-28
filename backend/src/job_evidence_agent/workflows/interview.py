@@ -109,8 +109,14 @@ class ModelInterviewWorkflow:
                 self.store.complete_question(lease, state["result"].value, state["result"].usage, state["context"].truncated)
             else:
                 answered = [turn for turn in session.turns if turn.answer is not None]
-                context = build_review_input(snapshot, session.turns) if answered else None
+                context = None
+                over_budget = False
                 if answered:
+                    try:
+                        context = build_review_input(snapshot, session.turns)
+                    except ValueError:
+                        over_budget = True
+                if answered and not over_budget:
                     result = self.model_client.generate_interview_review(config, context)
                     validate_review(result.value, context)
                 else:
@@ -118,10 +124,10 @@ class ModelInterviewWorkflow:
                 covered = {turn.claim_id for turn in answered}
                 review = result.value.model_dump()
                 review.update({
-                    "summary": {"answered_count": len(answered), "unanswered_count": sum(turn.answer is None for turn in session.turns), "question_count": session.question_count, "partial": len(answered) < session.question_count, "covered_claim_ids": sorted(covered), "uncovered_claims": [{"id": c.id, "text": c.text} for c in snapshot.claims if c.id not in covered], "context_truncated": session.context_truncated or bool(context and context.truncated)},
+                    "summary": {"answered_count": len(answered), "unanswered_count": sum(turn.answer is None for turn in session.turns), "question_count": session.question_count, "partial": len(answered) < session.question_count, "covered_claim_ids": sorted(covered), "uncovered_claims": [{"id": c.id, "text": c.text} for c in snapshot.claims if c.id not in covered], "context_truncated": session.context_truncated or over_budget or bool(context and context.truncated)},
                     "turns": [turn.model_dump() for turn in session.turns],
                     "evidence": [item.model_dump() for claim in context.snapshot.claims for item in claim.evidence] if context else [],
-                    "notice": "模型分析仅供练习参考，不认证能力、项目真实性或个人贡献。" if answered else "尚无可分析回答，请重新开始一轮练习。",
+                    "notice": "复盘输入超过预算，已保留原始回答并结束面试，未调用模型。" if over_budget else ("模型分析仅供练习参考，不认证能力、项目真实性或个人贡献。" if answered else "尚无可分析回答，请重新开始一轮练习。"),
                 })
                 self.store.complete_review(lease, review, result.usage)
         except ModelConnectionError as error:

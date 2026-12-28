@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from collections.abc import Iterable, Iterator
 from contextlib import closing, contextmanager
@@ -46,10 +47,6 @@ class SQLiteRepository:
                 "SELECT id, name, status FROM tasks WHERE id = ?", (task_id,)
             ).fetchone()
         return Task(*row) if row else None
-
-    def update_task_status(self, task_id: int, status: str) -> None:
-        with self._connect() as connection:
-            connection.execute("UPDATE tasks SET status = ? WHERE id = ?", (status, task_id))
 
     def create_source(
         self, *, task_id: int, kind: str, label: str, relative_path: str,
@@ -152,7 +149,19 @@ class SQLiteRepository:
                 """,
                 (task_id, fts_query, limit),
             ).fetchall()
-        return [EvidenceChunk(*row) for row in rows]
+        chunks = [EvidenceChunk(*row) for row in rows]
+        chinese = re.findall(r"[\u4e00-\u9fff]{2,}", query)
+        terms = list(dict.fromkeys(part for word in chinese for part in ([word] if len(word) <= 4 else [word[i:i+4] for i in range(len(word)-3)])))[:32]
+        if terms and len(chunks) < limit:
+            with self._connect() as connection:
+                candidates = connection.execute(
+                    "SELECT c.id, c.source_id, c.text, c.locator, c.language FROM evidence_chunks c JOIN sources s ON s.id=c.source_id WHERE s.task_id=? AND s.kind IN ('project', 'supplement') AND (" + " OR ".join("instr(c.text, ?) > 0" for _ in terms) + ") ORDER BY c.id LIMIT 200",
+                    (task_id, *terms),
+                ).fetchall()
+            candidates.sort(key=lambda row: -sum(term in row[2] for term in terms))
+            seen = {chunk.id for chunk in chunks}
+            chunks.extend(EvidenceChunk(*row) for row in candidates if row[0] not in seen)
+        return chunks[:limit]
 
     def create_claim(self, claim: Claim) -> Claim:
         with self._connect() as connection:
@@ -230,6 +239,9 @@ class SQLiteRepository:
 
     def save_assessment(self, assessment: EvidenceAssessment, gate: GateDecision | None = None) -> None:
         with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            if connection.execute("SELECT 1 FROM generated_reports JOIN claims ON claims.task_id = generated_reports.task_id WHERE claims.id = ?", (assessment.claim_id,)).fetchone():
+                raise ValueError("任务已生成报告，不能修改判定")
             connection.execute(
                 """INSERT INTO evidence_assessments (claim_id, links, verdict, rationale)
                 VALUES (?, ?, ?, ?)
@@ -283,6 +295,14 @@ class SQLiteRepository:
         if row is None:
             return None
         return GateDecision(bool(row[0]), bool(row[1]), row[2])
+
+    def generate_report(self, task_id: int, build):
+        # Lock assessment writers until the report snapshot and marker agree.
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            report = build(self, task_id)
+            connection.execute("INSERT OR REPLACE INTO generated_reports (task_id) VALUES (?)", (task_id,))
+            return report
 
     def mark_report_generated(self, task_id: int) -> None:
         with self._connect() as connection:

@@ -15,8 +15,12 @@ class PdfExtractionError(ValueError):
 def parse_pdf(content: bytes) -> list[EvidenceChunk]:
     reader = PdfReader(BytesIO(content))
     chunks: list[EvidenceChunk] = []
+    total = 0
     for page_number, page in enumerate(reader.pages, start=1):
         text = (page.extract_text() or "").strip()
+        total += len(text.encode("utf-8"))
+        if total > 10 * 1024 * 1024:
+            raise PdfExtractionError("PDF 提取文本超过 10 MB 限制")
         if text:
             chunks.append(
                 EvidenceChunk(0, 0, text, f"第 {page_number} 页", detect_language(text))

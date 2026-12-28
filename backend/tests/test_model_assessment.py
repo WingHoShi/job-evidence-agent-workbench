@@ -143,3 +143,22 @@ def test_model_assessment_retries_invalid_json_once_then_returns_valid_verdict()
     assert assessment.verdict == "partial"
     assert assessment.links == (2,)
     assert post.call_count == 2
+
+
+def test_large_evidence_is_excerpted_around_match_before_model_request(tmp_path):
+    import json
+    from job_evidence_agent.database import SQLiteRepository
+    from job_evidence_agent.importing import ImportUpload, import_sources
+    repository = SQLiteRepository(tmp_path / "large.db")
+    task = repository.create_task("长材料")
+    data = ("x" * 1000000 + "FastAPI 服务入口" + "y" * 1000000).encode("utf-8")
+    assert len(data) < 2 * 1024 * 1024
+    result = import_sources(repository=repository, task_id=task.id, kind="project", uploads=[ImportUpload("large.txt", data)])
+    candidate = repository.list_chunks(result.sources[0].id)[0]
+    response = completion(json.dumps({"verdict": "partial", "links": [candidate.id], "rationale": "包含接口"}))
+    with patch("job_evidence_agent.model_client.httpx.post", return_value=response) as post:
+        OpenAICompatibleClient().assess_evidence(CONFIG, CLAIM, [candidate])
+    prompt = post.call_args.kwargs["json"]["messages"][1]["content"]
+    assert len(prompt) < 10000
+    excerpt = json.loads(prompt)["candidates"][0]["text"]
+    assert "FastAPI 服务入口" in excerpt and "摘录字符" in excerpt

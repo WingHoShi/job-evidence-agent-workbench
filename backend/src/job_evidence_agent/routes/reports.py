@@ -10,9 +10,7 @@ def create_reports_router(repository: SQLiteRepository) -> APIRouter:
         if repository.get_task(task_id) is None:
             raise HTTPException(404, "任务不存在")
         try:
-            report = build_report(repository, task_id)
-            repository.mark_report_generated(task_id)
-            return report
+            return repository.generate_report(task_id, build_report)
         except ReportNotReadyError as error: raise HTTPException(409, str(error))
     @router.get("/{task_id}/report")
     def report(task_id: int):
