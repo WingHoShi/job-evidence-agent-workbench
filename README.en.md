@@ -9,15 +9,57 @@
 ![Search · SQLite FTS5](https://img.shields.io/badge/Search-SQLite%20FTS5-24689B?style=flat-square)
 ![UI · React](https://img.shields.io/badge/UI-React-325B7C?style=flat-square)
 
-[简体中文](README.md) · **English**　|　[Download and install](#download-and-install) · [Features](#features) · [Example](#verification-example) · [First use](#first-use) · [Architecture](#architecture) · [FAQ](#faq)
+[简体中文](README.md) · **English**　|　[Walkthrough](#walkthrough) · [Features](#features) · [Example](#verification-example) · [Download and install](#download-and-install) · [First use](#first-use) · [Architecture](#architecture) · [FAQ](#faq)
 
 </div>
 
+## Walkthrough
+
+Does the code prove that response time dropped from 5 seconds to 1? Inspect the endpoint, flag the missing benchmarks and practice answering an interview follow-up.
+
+[![Watch the 32-second Career Studio demo](docs/media/intro.webp)](https://github.com/user-attachments/assets/bfcefc43-3750-4ba4-a547-52b1f7ad7f22)
+
+[Watch the demo · 32 s · 1080p](https://github.com/user-attachments/assets/bfcefc43-3750-4ba4-a547-52b1f7ad7f22) · Chinese UI and captions, sample data and simulated API responses.
+
+## What is Career Studio?
+
+Career Studio is a local, personal job-search workbench. It extracts claims from a résumé, retrieves relevant passages from project materials to help identify evidence and gaps, and lets you practice text interviews based on reviewed experience.
+
+It is intended for students and job seekers preparing project descriptions, checking résumé claims before applying, reviewing job requirements, or practicing follow-up questions. You remain responsible for judging whether the materials are accurate, demonstrate your contribution, and support the model conclusions. The interface is in Chinese.
+
+## Features
+
+| Module | Input and action | Output and boundaries |
+| --- | --- | --- |
+| Task workbench | Create a task and inspect materials, the review queue and stages | Organizes materials, review, report and interview; locked stages show why |
+| Materials | Import a résumé, job description, project directory or pasted text | Parses and previews text and supports material search; imported code is not executed |
+| Claim extraction | Extract claims from the résumé | Keeps the original text for review; project files do not add new résumé claims |
+| Evidence and review | Retrieve project materials and supplemental notes for a claim; inspect passages, rationale and support | The résumé and job description are not evidence of ability; evidence decisions and human acceptance or rejection are recorded separately |
+| Audit report | Generate after every claim has been reviewed | Retains evidence, risks, gaps and human decisions; exports Markdown. Job comparison is a keyword-based preliminary screen, not a match rate or hiring probability |
+| Text interview | Start after generating a report and accepting at least one claim | Five questions by default, one at a time; answers are saved before the next question is generated, which can be retried on failure |
+| Review | Generate a question-by-question review after ending the interview | Compare original answers, suggestions and citations; export Markdown without quoted passages by default |
+
+## Verification example
+
+The example below illustrates a path from checking a claim to an interview follow-up; the [demo script](docs/demo-script.md) describes a full walkthrough.
+
+> “Reduced service response time from 5 seconds to 1 second.”
+>
+> This claim comes from the [fictional résumé](examples/resume.md). The table is a manual reading of the [sample endpoint](examples/projects/health-service/src/app.py), not an automated verification result.
+
+| Claim | What the code shows | What is still needed |
+| --- | --- | --- |
+| Built a FastAPI health check | The `GET /health` route and response | An account of personal contribution if claiming sole responsibility |
+| Deployed with Docker Compose | The endpoint does not describe deployment | A Compose file or deployment record |
+| Cut response time from 5 s to 1 s | The endpoint contains no measurements | Comparable before-and-after measurements |
+
+A possible follow-up: “Did the five seconds include the full client wait, or only server processing time?” Actual questions depend on the materials and answers. Accepting a claim does not supply missing evidence.
+
 ## Download and install
 
-**The current distribution is source code + Docker; there is no packaged installer or Release.** Get the source in either way:
+**The current distribution is source code + Docker; there is no packaged installer.** Download a source archive from [GitHub Releases](https://github.com/WingHoShi/job-evidence-agent-workbench/releases):
 
-- [Download the main branch as a ZIP](https://github.com/WingHoShi/job-evidence-agent-workbench/archive/refs/heads/main.zip) and extract it; or
+- [Download the v1.0.0 source ZIP](https://github.com/WingHoShi/job-evidence-agent-workbench/releases/download/v1.0.0/job-evidence-agent-workbench-v1.0.0.zip) and extract it; or
 - Clone the repository in a terminal:
 
 ```sh
@@ -61,44 +103,6 @@ docker compose up -d --no-build app
 On failure, leave the app stopped, keep the error output and backup, and investigate before proceeding. Do not delete the database. Daily startup does not require another migration. See the [deployment guide](docs/deployment.md).
 
 </details>
-
-## What is Career Studio?
-
-Career Studio is a local, personal job-search workbench. It extracts claims from a résumé, retrieves relevant passages from project materials to help identify evidence and gaps, and lets you practice text interviews based on reviewed experience.
-
-It is intended for students and job seekers preparing project descriptions, checking résumé claims before applying, reviewing job requirements, or practicing follow-up questions. You remain responsible for judging whether the materials are accurate, demonstrate your contribution, and support the model conclusions. The interface is in Chinese.
-
-## Interface
-
-![Career Studio interface](docs/media/intro.webp)
-
-The image uses sample data and simulated API responses. The example below illustrates a path from checking a claim to an interview follow-up; the [demo script](docs/demo-script.md) describes a full walkthrough.
-
-## Features
-
-| Module | Input and action | Output and boundaries |
-| --- | --- | --- |
-| Task workbench | Create a task and inspect materials, the review queue and stages | Organizes materials, review, report and interview; locked stages show why |
-| Materials | Import a résumé, job description, project directory or pasted text | Parses and previews text and supports material search; imported code is not executed |
-| Claim extraction | Extract claims from the résumé | Keeps the original text for review; project files do not add new résumé claims |
-| Evidence and review | Retrieve project materials and supplemental notes for a claim; inspect passages, rationale and support | The résumé and job description are not evidence of ability; evidence decisions and human acceptance or rejection are recorded separately |
-| Audit report | Generate after every claim has been reviewed | Retains evidence, risks, gaps and human decisions; exports Markdown. Job comparison is a keyword-based preliminary screen, not a match rate or hiring probability |
-| Text interview | Start after generating a report and accepting at least one claim | Five questions by default, one at a time; answers are saved before the next question is generated, which can be retried on failure |
-| Review | Generate a question-by-question review after ending the interview | Compare original answers, suggestions and citations; export Markdown without quoted passages by default |
-
-## Verification example
-
-> “Reduced service response time from 5 seconds to 1 second.”
->
-> This claim comes from the [fictional résumé](examples/resume.md). The table is a manual reading of the [sample endpoint](examples/projects/health-service/src/app.py), not an automated verification result.
-
-| Claim | What the code shows | What is still needed |
-| --- | --- | --- |
-| Built a FastAPI health check | The `GET /health` route and response | An account of personal contribution if claiming sole responsibility |
-| Deployed with Docker Compose | The endpoint does not describe deployment | A Compose file or deployment record |
-| Cut response time from 5 s to 1 s | The endpoint contains no measurements | Comparable before-and-after measurements |
-
-A possible follow-up: “Did the five seconds include the full client wait, or only server processing time?” Actual questions depend on the materials and answers. Accepting a claim does not supply missing evidence.
 
 ## First use
 
