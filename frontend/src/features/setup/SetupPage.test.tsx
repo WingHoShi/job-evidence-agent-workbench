@@ -19,6 +19,17 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+test.each([{}, { configured: false, base_url: null, model_name: null }, { configured: true, base_url: null, model_name: "" }])("无效保存回执不会误入工作台，保留原输入 %j", async body => {
+  const onConfigured = vi.fn();
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(body))));
+  render(<SetupPage onConfigured={onConfigured} />);
+  defaultFormValues();
+  fireEvent.click(screen.getByRole("button", { name: "保存并进入工作台" }));
+  expect(await screen.findByRole("status")).toHaveTextContent("未确认保存结果");
+  expect(screen.getByLabelText("API Key")).toHaveValue("sk-secret-value");
+  expect(onConfigured).not.toHaveBeenCalled();
+});
+
 test("连接测试失败时展示安全错误且不进入工作台", async () => {
   const onConfigured = vi.fn();
   vi.stubGlobal(

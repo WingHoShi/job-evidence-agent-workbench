@@ -52,7 +52,7 @@ test("切换导入方式只展示当前入口并保留粘贴草稿与材料类�
 });
 
 test("切换到粘贴方式后按所选材料类型提交原内容", async () => {
-  const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
+  const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ id: 1, kind: "job_description", label: "岗位", relative_path: "pasted/岗位.txt" }) });
   vi.stubGlobal("fetch", fetchMock);
   render(<MaterialsPage taskId={7} sources={[]} onChanged={vi.fn()} />);
   fireEvent.change(screen.getByLabelText("材料类型"), { target: { value: "job_description" } });
@@ -65,6 +65,22 @@ test("切换到粘贴方式后按所选材料类型提交原内容", async () =>
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ kind: "job_description", label: "岗位", text: "开发知识库问答服务" }),
   });
+});
+
+test.each([
+  [200, {}, "未能确认本次导入结果"],
+  [422, { detail: [{ msg: "invalid" }] }, "粘贴材料导入失败"],
+] as const)("粘贴导入响应异常时保留草稿（%i）", async (status, body, message) => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status })));
+  const onChanged = vi.fn();
+  render(<MaterialsPage taskId={7} sources={[]} onChanged={onChanged} />);
+  fireEvent.click(screen.getByRole("button", { name: "粘贴文本" }));
+  fireEvent.change(screen.getByLabelText("材料名称"), { target: { value: "说明" } });
+  fireEvent.change(screen.getByLabelText("粘贴材料"), { target: { value: "保留草稿" } });
+  fireEvent.click(screen.getByRole("button", { name: "导入粘贴材料" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  expect(screen.getByLabelText("粘贴材料")).toHaveValue("保留草稿");
+  expect(onChanged).not.toHaveBeenCalled();
 });
 
 test("目录导入保留相对路径与文件内容", async () => {
@@ -139,10 +155,11 @@ test("部分导入显示成功和跳过计数、错误条数，明细默认折�
   expect(onChanged).toHaveBeenCalledOnce();
 });
 
-test.each(["network", "json", "shape", "http"])("未确认导入结果（%s）不假称成功或自动重传，允许只刷新列表", async (failure) => {
+test.each(["network", "json", "shape", "count", "http"])("未确认导入结果（%s）不假称成功或自动重传，允许只刷新列表", async (failure) => {
   const fetch = vi.fn(async () => {
     if (failure === "network") throw new Error("network interrupted");
     if (failure === "json") return new Response("broken JSON");
+    if (failure === "count") return new Response(JSON.stringify({ imported_count: 2, skipped_paths: [], errors: [] }));
     if (failure === "http") return new Response(JSON.stringify({ detail: "internal" }), { status: 500 });
     return new Response(JSON.stringify({ imported_count: 1 }));
   });
@@ -151,9 +168,12 @@ test.each(["network", "json", "shape", "http"])("未确认导入结果（%s）�
   fireEvent.change(screen.getByLabelText("批量选择文件"), { target: { files: [new File(["demo"], "demo.md")] } });
   expect(await screen.findByRole("alert")).toHaveTextContent("未能确认本次导入结果");
   expect(screen.getByRole("alert")).toHaveTextContent("不要直接重复上传");
+  expect(screen.getByLabelText("批量选择文件")).toBeDisabled();
   expect(fetch).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: "刷新材料列表" }));
   await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+  await waitFor(() => expect(screen.getByLabelText("批量选择文件")).toBeEnabled());
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
@@ -224,5 +244,8 @@ test("目录上传先跳过大量依赖文件并保留合法文件", async () =>
   const form = fetchMock.mock.calls[0][1].body as FormData;
   expect(form.getAll("files")).toHaveLength(1);
   expect((form.get("files") as File).name).toBe("demo/src/app.py");
-  expect(screen.getAllByText(/路径或文件类型不允许/)).toHaveLength(1001);
+  expect(screen.getAllByText(/路径或文件类型不允许/)).toHaveLength(100);
+  fireEvent.click(screen.getByText("查看跳过与错误明细"));
+  fireEvent.click(screen.getByRole("button", { name: /继续显示跳过明细（还有 901 条）/ }));
+  expect(screen.getAllByText(/路径或文件类型不允许/)).toHaveLength(200);
 });

@@ -7,7 +7,7 @@ from langgraph.graph import END, START, StateGraph
 
 from job_evidence_agent.interview_context import (
     build_interview_snapshot, build_question_input, build_review_input,
-    select_question_target, validate_question, validate_review, _fit_budget,
+    select_question_target, validate_question, validate_review,
 )
 from job_evidence_agent.interview_contracts import GeneratedReview, InterviewConflictError, ModelResult
 from job_evidence_agent.model_client import ModelConnectionError
@@ -82,11 +82,10 @@ class ModelInterviewWorkflow:
     def _prepare_question(self, state):
         session = state["session"]
         target = select_question_target(state["snapshot"], session.turns, session.question_count)
-        context = build_question_input(state["snapshot"], session.turns, target)
-        context.focus_areas = session.focus_areas
-        context.duration_minutes = session.duration_minutes
-        context.question_count = session.question_count
-        return {"context": _fit_budget(context, 20000)}
+        return {"context": build_question_input(
+            state["snapshot"], session.turns, target, focus_areas=session.focus_areas,
+            duration_minutes=session.duration_minutes, question_count=session.question_count,
+        )}
 
     def _generate_question(self, state):
         return {"result": self.model_client.generate_interview_question(state["config"], state["context"])}
@@ -117,16 +116,21 @@ class ModelInterviewWorkflow:
                     except ValueError:
                         over_budget = True
                 if answered and not over_budget:
-                    result = self.model_client.generate_interview_review(config, context)
+                    result = self.model_client.generate_interview_review(config or self._config(), context)
                     validate_review(result.value, context)
                 else:
                     result = ModelResult(value=GeneratedReview(turn_reviews=[], consistency=[], omissions=[], technical_gaps=[], next_steps=[]))
                 covered = {turn.claim_id for turn in answered}
+                evidence = {item.id: item for claim in context.snapshot.claims for item in claim.evidence} if context else {}
+                # 提前结束或复盘缩减上下文后，导出仍需解释出题时引用的原始编号。
+                missing = {key for turn in session.turns for key in turn.evidence_ids} - evidence.keys()
+                if missing:
+                    evidence.update((item.id, item) for claim in snapshot.claims for item in claim.evidence if item.id in missing)
                 review = result.value.model_dump()
                 review.update({
                     "summary": {"answered_count": len(answered), "unanswered_count": sum(turn.answer is None for turn in session.turns), "question_count": session.question_count, "partial": len(answered) < session.question_count, "covered_claim_ids": sorted(covered), "uncovered_claims": [{"id": c.id, "text": c.text} for c in snapshot.claims if c.id not in covered], "context_truncated": session.context_truncated or over_budget or bool(context and context.truncated)},
                     "turns": [turn.model_dump() for turn in session.turns],
-                    "evidence": [item.model_dump() for claim in context.snapshot.claims for item in claim.evidence] if context else [],
+                    "evidence": [item.model_dump() for item in evidence.values()],
                     "notice": "复盘输入超过预算，已保留原始回答并结束面试，未调用模型。" if over_budget else ("模型分析仅供练习参考，不认证能力、项目真实性或个人贡献。" if answered else "尚无可分析回答，请重新开始一轮练习。"),
                 })
                 self.store.complete_review(lease, review, result.usage)

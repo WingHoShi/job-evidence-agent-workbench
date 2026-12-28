@@ -48,6 +48,24 @@ def test_concurrent_start_only_one_active_session(store):
     assert len(store.list_sessions(1)) == 1
 
 
+def test_session_read_does_not_mix_old_status_with_new_turns(store, monkeypatch):
+    session = start(store)
+    with store._connection() as connection:
+        connection.execute("PRAGMA journal_mode=WAL")
+    view = store._view
+
+    def interleave(connection, row):
+        monkeypatch.setattr(store, "_view", view)
+        question(store, session)
+        return view(connection, row)
+
+    monkeypatch.setattr(store, "_view", interleave)
+    previous = store.get_session(session.id)
+    assert previous.status == "preparing" and not previous.turns
+    assert previous.operation.state == "pending"
+    assert store.get_session(session.id).status == "awaiting_answer"
+
+
 def test_concurrent_different_answers_only_one_is_saved(store):
     session = question(store, start(store))
     def answer(index):

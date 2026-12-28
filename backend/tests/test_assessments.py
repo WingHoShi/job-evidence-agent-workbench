@@ -13,6 +13,26 @@ from job_evidence_agent.app import create_app
 from job_evidence_agent.settings import ModelConfig, ModelConfigStore
 
 
+def test_saved_citations_are_read_only_ordered_and_task_scoped(tmp_path):
+    path = tmp_path / "workbench.sqlite3"
+    repo = SQLiteRepository(path)
+    task, other = repo.create_task("当前"), repo.create_task("其他")
+    ids = []
+    for task_id, kind in [(task.id, "project"), (task.id, "resume"), (other.id, "project"), (task.id, "supplement")]:
+        source = repo.create_source(task_id=task_id, kind=kind, label=kind, relative_path=f"{kind}.txt")
+        ids.append(repo.create_chunk(source_id=source.id, text=kind, locator="全文", language="en").id)
+    claim = repo.create_claim(Claim(0, task.id, "没有匹配词", "简历", (), "confirmed"))
+    old = EvidenceAssessment(claim.id, (*reversed(ids), ids[0], 999), "partial", "原判定")
+    repo.save_assessment(old)
+    repo.mark_report_generated(task.id)
+    client = TestClient(create_app(database_path=path))
+    with patch("job_evidence_agent.routes.tasks.retrieve_evidence", side_effect=AssertionError("不重新检索")):
+        result = client.get(f"/api/tasks/{task.id}/claims/{claim.id}/evidence?cited_only=true")
+    assert [item["relative_path"] for item in result.json()] == ["supplement.txt", "project.txt"]
+    assert repo.get_assessment(claim.id) == old
+    assert client.get(f"/api/tasks/{other.id}/claims/{claim.id}/evidence?cited_only=true").status_code == 404
+
+
 def test_resume_and_jd_alone_produce_no_evidence_without_calling_model(tmp_path: Path) -> None:
     config_path = tmp_path / "model.env"
     ModelConfigStore(config_path).save(ModelConfig.create(base_url="https://example.invalid/v1", model_name="test", api_key="fake"))

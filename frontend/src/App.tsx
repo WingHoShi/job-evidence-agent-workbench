@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { ModelConfigStatus, SetupPage } from "./features/setup/SetupPage";
+import { ModelConfigStatus, readStatus, SetupPage } from "./features/setup/SetupPage";
 import { TaskWorkspace } from "./features/workbench/TaskWorkspace";
 
 export default function App() {
@@ -21,13 +21,7 @@ export default function App() {
         if (!response.ok) {
           throw new Error("无法读取配置状态");
         }
-        const body = await response.json();
-        if (!body || typeof body.configured !== "boolean"
-          || !(body.base_url === null || typeof body.base_url === "string")
-          || !(body.model_name === null || typeof body.model_name === "string")) {
-          throw new Error("配置状态格式异常");
-        }
-        return body as ModelConfigStatus;
+        return readStatus(await response.json());
       })
       .then((value) => { if (active) setStatus(value); })
       .catch(() => { if (active) setFailed(true); })

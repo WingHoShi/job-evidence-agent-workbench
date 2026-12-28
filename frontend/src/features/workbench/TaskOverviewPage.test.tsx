@@ -47,3 +47,14 @@ test("审核完成后将下一步导向报告或模拟面试", () => {
   fireEvent.click(screen.getByRole("button", { name: "生成报告" }));
   expect(onNavigate).toHaveBeenCalledWith("report");
 });
+
+test("只有项目材料时提示缺简历，全部拒绝时不引导开始面试", () => {
+  const onNavigate = vi.fn();
+  const view = render(<TaskOverviewPage snapshot={{ ...snapshot, sources: [{ ...snapshot.sources[0], kind: "project" }], claims: [] }} onNavigate={onNavigate} />);
+  expect(screen.getByText("请先导入简历，再提取能力主张。")).toBeVisible();
+  view.rerender(<TaskOverviewPage snapshot={{ ...snapshot, report_ready: true, claims: snapshot.claims.map(claim => ({ ...claim, status: "rejected" })),
+    audit: { ...snapshot.audit, status: "completed", claim_id: null } }} onNavigate={onNavigate} />);
+  expect(screen.getByText(/暂时无法开始面试/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "查看报告" }));
+  expect(onNavigate).toHaveBeenCalledWith("report");
+});

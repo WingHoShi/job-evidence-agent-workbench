@@ -1,7 +1,7 @@
 import pytest
 
 from job_evidence_agent.database import SQLiteRepository
-from job_evidence_agent.interview_contracts import InterviewOptions
+from job_evidence_agent.interview_contracts import InterviewConflictError, InterviewOptions
 from job_evidence_agent.interview_store import InterviewStore
 from job_evidence_agent.workflows.interview import ModelInterviewWorkflow
 from interview_helpers import InterviewModel, configured_store, confirmed_task
@@ -98,6 +98,34 @@ def test_repeat_start_does_not_change_snapshot_or_charge_again(setup):
     assert start(setup).id == session.id
     assert store.get_snapshot(session.id) == original
     assert len(model.questions) == 1
+
+
+def test_other_tab_cannot_rebuild_snapshot_before_active_session_ends(setup, monkeypatch):
+    task, _, model, workflow = setup
+    start(setup)
+    monkeypatch.setattr(workflow.repository, "list_sources", lambda *_: pytest.fail("不应重新加载材料"))
+    with pytest.raises(InterviewConflictError, match="未结束"):
+        workflow.start(task.id, "different-key", InterviewOptions())
+    assert len(model.questions) == 1
+
+
+def test_unanswered_question_citations_survive_early_finish_without_review_call(setup, monkeypatch):
+    task, _, model, workflow = setup
+    repo = workflow.repository
+    source = repo.create_source(task_id=task.id, kind="project", label="实现", relative_path="app.py")
+    chunk = repo.create_chunk(source_id=source.id, text="FastAPI 服务", locator="全文", language="zh")
+    generate = model.generate_interview_question
+
+    def cited_question(config, context):
+        result = generate(config, context)
+        result.value.evidence_ids = [chunk.id]
+        return result
+
+    monkeypatch.setattr(model, "generate_interview_question", cited_question)
+    session = start(setup)
+    review = workflow.finish(session.id, "finish-key").review
+    assert [item["id"] for item in review["evidence"]] == [chunk.id]
+    assert not model.reviews
 
 
 def test_zero_answer_finish_still_works_after_context_budget_failure(setup):

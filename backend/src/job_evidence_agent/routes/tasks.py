@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from dataclasses import replace
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
@@ -140,12 +139,22 @@ def create_tasks_router(
         return [claim_to_response(claim) for claim in claims]
 
     @router.get("/{task_id}/claims/{claim_id}/evidence")
-    def claim_evidence(task_id: int, claim_id: int) -> list[dict[str, object]]:
+    def claim_evidence(task_id: int, claim_id: int, cited_only: bool = False) -> list[dict[str, object]]:
         require_task(repository, task_id)
         claim = next((item for item in repository.list_claims(task_id) if item.id == claim_id), None)
         if claim is None:
             raise HTTPException(status_code=404, detail="主张不存在")
-        return [{"id": item.id, "text": item.text, "locator": item.locator} for item in retrieve_evidence(repository, task_id, claim.text)]
+        if cited_only:
+            assessment = repository.get_assessment(claim_id)
+            if not assessment or not assessment.links:
+                return []
+            sources = {source.id: source.relative_path for source in repository.list_sources(task_id)}
+            chunks = {item.id: item for item in repository.cited_chunks(task_id, assessment.links)}
+            return [
+                {**evidence_to_response(chunks[key]), "relative_path": sources[chunks[key].source_id]}
+                for key in dict.fromkeys(assessment.links) if key in chunks
+            ]
+        return [evidence_to_response(item) for item in retrieve_evidence(repository, task_id, claim.text)]
 
     @router.post("/{task_id}/claims/{claim_id}/assessment")
     def assess_claim(task_id: int, claim_id: int) -> dict[str, object]:

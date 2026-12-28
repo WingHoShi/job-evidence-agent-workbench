@@ -151,7 +151,7 @@ def test_large_evidence_is_excerpted_around_match_before_model_request(tmp_path)
     from job_evidence_agent.importing import ImportUpload, import_sources
     repository = SQLiteRepository(tmp_path / "large.db")
     task = repository.create_task("长材料")
-    data = ("x" * 1000000 + "FastAPI 服务入口" + "y" * 1000000).encode("utf-8")
+    data = ("熟悉 FastCGI" + "x" * 1000000 + "FastAPI 服务入口" + "y" * 1000000).encode("utf-8")
     assert len(data) < 2 * 1024 * 1024
     result = import_sources(repository=repository, task_id=task.id, kind="project", uploads=[ImportUpload("large.txt", data)])
     candidate = repository.list_chunks(result.sources[0].id)[0]
@@ -162,3 +162,16 @@ def test_large_evidence_is_excerpted_around_match_before_model_request(tmp_path)
     assert len(prompt) < 10000
     excerpt = json.loads(prompt)["candidates"][0]["text"]
     assert "FastAPI 服务入口" in excerpt and "摘录字符" in excerpt
+
+
+def test_truncated_assessment_is_not_used_even_if_json_looks_valid():
+    response = httpx.Response(200, json={"choices": [{"finish_reason": "length", "message": {"content": VALID_CONTENT}}]})
+    with patch("job_evidence_agent.model_client.httpx.post", return_value=response) as post:
+        with pytest.raises(ModelConnectionError, match="截断"):
+            OpenAICompatibleClient().assess_evidence(CONFIG, CLAIM, CANDIDATES)
+    post.assert_called_once()
+
+
+def test_duplicate_citations_do_not_inflate_assessment_counts():
+    with patch("job_evidence_agent.model_client.httpx.post", return_value=completion(VALID_CONTENT.replace("[2]", "[2,2]"))):
+        assert OpenAICompatibleClient().assess_evidence(CONFIG, CLAIM, CANDIDATES).links == (2,)

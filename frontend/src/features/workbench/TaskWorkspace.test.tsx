@@ -17,6 +17,21 @@ function jsonResponse(body: unknown, ok = true) {
   return { ok, json: async () => body };
 }
 
+test("不提交空白任务，创建回执缺少编号时保留名称并提示查重", async () => {
+  const fetcher = vi.fn().mockResolvedValue(jsonResponse({}));
+  vi.stubGlobal("fetch", fetcher);
+  render(<TaskWorkspace />);
+  const name = screen.getByLabelText("任务名称");
+  fireEvent.change(name, { target: { value: "  " } });
+  expect(screen.getByRole("button", { name: "创建任务" })).toBeDisabled();
+  fireEvent.change(name, { target: { value: "我的岗位" } });
+  fireEvent.click(screen.getByRole("button", { name: "创建任务" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("核对列表");
+  expect(name).toHaveValue("我的岗位");
+  expect(fetcher).toHaveBeenCalledOnce();
+  expect(localStorage.getItem("job-evidence.active-task-id")).toBeNull();
+});
+
 test("侧栏按 ID 区分同名任务，切换后恢复选中任务且不写业务数据", async () => {
   const writes: string[] = [];
   vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string, options?: RequestInit) => {

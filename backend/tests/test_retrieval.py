@@ -51,5 +51,24 @@ def test_chinese_substrings_match_short_and_long_queries_with_source_isolation(t
     other = repository.create_task("其他")
     excluded = repository.create_source(task_id=other.id, kind="project", label="其他", relative_path="b.txt")
     repository.create_chunk(source_id=excluded.id, text="实现订单接口并优化数据库查询", locator="全文", language="zh")
-    for query in ("数据库", "负责实现订单接口并优化数据库查询性能"):
+    for query in ("数据库", "熟悉数据库", "负责实现订单接口并优化数据库查询性能"):
         assert [item.id for item in retrieve_evidence(repository, task.id, query)] == [chunk.id]
+
+
+def test_chinese_ranking_considers_late_chunks_and_keeps_fts_priority(tmp_path):
+    repo = SQLiteRepository(tmp_path / "rank.db")
+    task = repo.create_task("中文检索")
+    chunks = [EvidenceChunk(0, 0, "开发订单接口服务", "普通", "zh")] * 201
+    chunks.append(EvidenceChunk(0, 0, "为订单接口增加数据库索引优化", "强匹配", "zh"))
+    chunks.append(EvidenceChunk(0, 0, "订单接口", "精确", "zh"))
+    repo.create_source(task_id=task.id, kind="project", label="项目", relative_path="项目.md", chunks=chunks)
+    result = repo.search_chunks(task.id, '订单接口\x00"数据库索引"', 3)
+    assert [item.locator for item in result] == ["精确", "强匹配", "普通"]
+
+
+def test_equivalent_english_query_only_runs_once():
+    from unittest.mock import Mock
+    repo = Mock()
+    repo.search_chunks.return_value = []
+    retrieve_evidence(repo, 1, " FastAPI ")
+    repo.search_chunks.assert_called_once_with(1, "fastapi", limit=8)

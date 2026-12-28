@@ -39,7 +39,11 @@ class InterviewStore:
 
     def is_initialized(self):
         with self._connection() as connection:
-            return connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='interview_v2_sessions'").fetchone() is not None
+            return connection.execute(
+                """SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN (
+                    'interview_v2_sessions', 'interview_v2_turns', 'interview_v2_requests', 'interview_v2_operations'
+                )"""
+            ).fetchone()[0] == 4
 
     def initialize(self):
         with self._connection() as connection:
@@ -103,9 +107,12 @@ class InterviewStore:
 
     def find_started(self, task_id, request_key, options):
         with self._connection() as connection:
+            connection.execute("BEGIN")
             row = connection.execute("SELECT * FROM interview_v2_sessions WHERE start_key=?", (request_key,)).fetchone()
             if row and (row["task_id"] != task_id or row["options"] != encode(options.model_dump())):
                 raise InterviewConflictError("开始请求已使用，参数不一致")
+            if not row and connection.execute("SELECT 1 FROM interview_v2_sessions WHERE task_id=? AND status!='completed'", (task_id,)).fetchone():
+                raise InterviewConflictError("已有未结束面试，请先继续或结束")
             return self._view(connection, row) if row else None
 
     def _request(self, connection, session_id, key, payload):
@@ -213,9 +220,12 @@ class InterviewStore:
 
     def get_session(self, session_id):
         with self._connection() as connection:
+            # 三次读取必须看到同一份会话、问答和生成状态。
+            connection.execute("BEGIN")
             row = connection.execute("SELECT * FROM interview_v2_sessions WHERE id=?", (session_id,)).fetchone()
             return self._view(connection, row) if row else None
 
     def list_sessions(self, task_id):
         with self._connection() as connection:
-            return [SessionSummary(id=row["id"], task_id=task_id, version=2, status=row["status"], question_count=json.loads(row["options"])["question_count"]) for row in connection.execute("SELECT * FROM interview_v2_sessions WHERE task_id=? ORDER BY id DESC", (task_id,))]
+            rows = connection.execute("SELECT id, status, options FROM interview_v2_sessions WHERE task_id=? ORDER BY id DESC", (task_id,))
+            return [SessionSummary(id=row["id"], task_id=task_id, version=2, status=row["status"], question_count=json.loads(row["options"])["question_count"]) for row in rows]

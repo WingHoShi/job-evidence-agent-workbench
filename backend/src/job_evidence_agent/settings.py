@@ -19,11 +19,15 @@ class ModelConfig:
     @classmethod
     def create(cls, *, base_url: str, model_name: str, api_key: str) -> "ModelConfig":
         normalized_base_url = base_url.strip().rstrip("/")
-        parsed_url = urlparse(normalized_base_url)
-
-        if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
+        try:
+            parsed_url = urlparse(normalized_base_url)
+            port = parsed_url.port
+        except ValueError as error:
+            raise ValueError("Base URL 的主机名或端口不合法") from error
+        if (parsed_url.scheme not in {"http", "https"} or not parsed_url.hostname
+                or port == 0 or any(char.isspace() for char in normalized_base_url)):
             raise ValueError("Base URL 必须是完整的 http 或 https 地址")
-        if parsed_url.username or parsed_url.password or parsed_url.query or parsed_url.fragment:
+        if parsed_url.username is not None or parsed_url.query or parsed_url.fragment:
             raise ValueError("Base URL 不能包含账号、查询参数或片段")
         if not model_name.strip():
             raise ValueError("请填写模型名")
@@ -31,6 +35,8 @@ class ModelConfig:
             raise ValueError("请填写 API Key")
         if any("\n" in value or "\r" in value for value in (base_url, model_name, api_key)):
             raise ValueError("配置内容不能包含换行符")
+        if not api_key.strip().isascii() or not api_key.strip().isprintable():
+            raise ValueError("API Key 含有无法用于请求头的字符，请检查粘贴内容")
 
         return cls(
             base_url=normalized_base_url,
@@ -99,7 +105,9 @@ class ModelConfigStore:
                 continue
             key, raw_value = line.split("=", maxsplit=1)
             try:
-                values[key.strip()] = json.loads(raw_value)
+                value = json.loads(raw_value)
+                if isinstance(value, str):
+                    values[key.strip()] = value
             except json.JSONDecodeError:
                 values[key.strip()] = raw_value.strip()
         return values

@@ -40,9 +40,14 @@ class AuditWorkflow:
 
     def start(self, task_id: int) -> None:
         with self.checkpointer.transaction(self.business_path) as db:
+            checkpoint = db.execute("SELECT status FROM audit_checkpoints WHERE task_id = ?", (task_id,)).fetchone()
+            if checkpoint and checkpoint[0] == "awaiting_review":
+                return  # 另一标签页重复启动不能重排撤销后优先审核的主张。
             ids = [str(row[0]) for row in db.execute(
                 "SELECT id FROM business.claims WHERE task_id = ? AND status = 'pending_review' ORDER BY id", (task_id,)
             )]
+            if checkpoint and not ids:
+                return
             db.execute("INSERT OR REPLACE INTO audit_checkpoints VALUES (?, ?, 0, ?)",
                        (task_id, ",".join(ids), "awaiting_review" if ids else "completed"))
             db.execute("INSERT INTO audit_events (task_id, event) VALUES (?, ?)", (task_id, "审核工作流已启动"))
