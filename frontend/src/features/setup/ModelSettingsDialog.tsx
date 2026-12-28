@@ -1,13 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { ModelConfigStatus } from "./SetupPage";
-
-function readStatus(body: unknown): ModelConfigStatus {
-  const value = body as ModelConfigStatus | null;
-  if (!value || typeof value.configured !== "boolean"
-    || !(value.base_url === null || typeof value.base_url === "string")
-    || !(value.model_name === null || typeof value.model_name === "string")) throw new Error("invalid status");
-  return value;
-}
+import { ModelConfigStatus, readStatus } from "./SetupPage";
 
 export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
   const [current, setCurrent] = useState<ModelConfigStatus | null>(null);

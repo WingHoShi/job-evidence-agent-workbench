@@ -19,6 +19,13 @@ export type InterviewSession = InterviewOptions & {
 export type InterviewSummary = { id: number; task_id: number; version: number; status: string; question_count: number };
 export type LegacyInterview = { session: { id: number; task_id: number }; turns: { id: number; question: string; answer: string | null }[]; review: null };
 
+export function reviewSummary(review: InterviewReview) {
+  if (review.overall_summary) return review.overall_summary;
+  if (!review.summary.answered_count) return "尚无可分析回答，不生成能力评价。";
+  if (!review.turn_reviews.length) return "本轮已保留原始问答，未生成逐题分析或总体结论。";
+  return "旧复盘未保存总体结论，请查看原有逐题分析；不会自动重新生成。";
+}
+
 async function request<T>(url: string, payload?: unknown, signal?: AbortSignal): Promise<T> {
   let response: Response;
   try {
@@ -35,12 +42,20 @@ async function request<T>(url: string, payload?: unknown, signal?: AbortSignal):
 
 async function sessionRequest(url: string, payload?: unknown, signal?: AbortSignal) {
   const result = await request<InterviewSession>(url, payload, signal);
-  if (result.version !== 2 || !Array.isArray(result.turns) || typeof result.id !== "number") throw new Error("面试响应格式不正确，请刷新后重试");
+  if (result.version !== 2 || !Number.isSafeInteger(result.id) || result.id <= 0 || !Number.isSafeInteger(result.task_id)
+    || !["preparing", "awaiting_answer", "generating_question", "ready_to_finish", "generating_review", "completed"].includes(result.status)
+    || !Array.isArray(result.turns) || result.turns.some(turn => !Number.isSafeInteger(turn?.id) || typeof turn.question !== "string"
+      || !(turn.answer === null || typeof turn.answer === "string"))
+    || (result.status === "awaiting_answer" && !result.turns.some(turn => turn.answer === null))
+    || (result.status === "completed" && !result.review?.summary)) throw new Error("面试响应格式不正确，请刷新后重试");
   return result;
 }
 export async function listInterviews(taskId: number, signal?: AbortSignal) {
   const result = await request<InterviewSummary[]>(`/api/v2/tasks/${taskId}/interviews`, undefined, signal);
-  if (!Array.isArray(result)) throw new Error("面试列表格式不正确，请刷新后重试");
+  if (!Array.isArray(result) || result.some(row => !Number.isSafeInteger(row?.id) || row.id <= 0 || row.task_id !== taskId
+    || ![1, 2].includes(row.version) || typeof row.status !== "string" || !Number.isSafeInteger(row.question_count))) {
+    throw new Error("面试列表格式不正确，请刷新后重试");
+  }
   return result;
 }
 export const getInterview = (id: number, signal?: AbortSignal) => sessionRequest(`/api/v2/interviews/${id}`, undefined, signal);
@@ -51,8 +66,8 @@ export const retryOperation = (id: number, operationId: number, signal?: AbortSi
 export const finishInterview = (id: number, requestKey: string, signal?: AbortSignal) => sessionRequest(`/api/v2/interviews/${id}/finish`, { request_key: requestKey }, signal);
 
 const fallback = new Map<string, string>();
-export function readLocal(key: string) { try { return sessionStorage.getItem(key) ?? fallback.get(key) ?? null; } catch { return fallback.get(key) ?? null; } }
-export function writeLocal(key: string, value: string) { try { sessionStorage.setItem(key, value); } catch { fallback.set(key, value); /* 浏览器禁用存储时仅保留本页面内存。 */ } }
+export function readLocal(key: string) { try { return fallback.get(key) ?? sessionStorage.getItem(key); } catch { return null; } }
+export function writeLocal(key: string, value: string) { try { sessionStorage.setItem(key, value); fallback.delete(key); } catch { fallback.set(key, value); /* 浏览器禁用存储时仅保留本页面内存。 */ } }
 export function removeLocal(key: string) { fallback.delete(key); try { sessionStorage.removeItem(key); } catch { /* 内存副本已清除。 */ } }
 export function requestKey(key: string, fingerprint: string) {
   const stored = readLocal(key);

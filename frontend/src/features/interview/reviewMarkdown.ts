@@ -1,4 +1,4 @@
-import type { InterviewReview, ReviewPoint } from "./interviewApi";
+import { reviewSummary, type InterviewReview, type ReviewPoint } from "./interviewApi";
 
 import { literal, prose } from "../../markdown";
 
@@ -13,7 +13,7 @@ export function reviewMarkdown(review: InterviewReview, includeOriginals: boolea
     "## 本轮概况", `完成状态：${review.summary.partial ? "部分完成" : "完整一轮"}；设定题数：${review.summary.question_count}；已回答：${review.summary.answered_count}；已出题未回答：${review.summary.unanswered_count}。`,
     `已练习主张 ID：${review.summary.covered_claim_ids.join("、") || "无"}。练习覆盖不等于能力已验证。`];
   if (review.summary.context_truncated) lines.push("注意：部分上下文因预算缩减，分析只依据保留的信息。");
-  lines.push("## 总体结论", prose(review.overall_summary ?? (review.summary.answered_count ? "旧复盘未保存总体结论，不自动重新生成。" : "尚无可分析回答，不生成能力评价。")));
+  lines.push("## 总体结论", prose(reviewSummary(review)));
   const points = (title: string, values: ReviewPoint[]) => {
     lines.push(`## ${title}`);
     if (!values.length) lines.push("暂无有依据的结论；不代表不存在问题。");

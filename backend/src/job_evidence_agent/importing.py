@@ -6,10 +6,12 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import BinaryIO
 from zipfile import BadZipFile
+from zlib import error as ZlibError
 
 from pypdf.errors import PyPdfError
 
 from job_evidence_agent.database import SQLiteRepository
+from job_evidence_agent.models import Source
 from job_evidence_agent.parsers.docx import parse_docx
 from job_evidence_agent.parsers.markdown import parse_markdown
 from job_evidence_agent.parsers.pdf import parse_pdf
@@ -23,7 +25,6 @@ ALLOWED_SUFFIXES = {
     ".cfg", ".docx", ".ini", ".js", ".json", ".jsx", ".md", ".pdf", ".py", ".toml", ".ts", ".tsx", ".txt", ".yaml", ".yml"
 }
 BLOCKED_PATH_PARTS = {".git", ".venv", "__pycache__", "node_modules", "venv"}
-BLOCKED_SUFFIXES = {".bin", ".dll", ".exe", ".gif", ".ico", ".jpeg", ".jpg", ".png", ".pyc", ".so", ".webp"}
 
 
 @dataclass(frozen=True)
@@ -37,7 +38,7 @@ class ImportSummary:
     imported_count: int
     skipped_paths: list[str]
     errors: list[str] = field(default_factory=list)
-    sources: list = field(default_factory=list)
+    sources: list[Source] = field(default_factory=list)
 
 
 def allowed_file(relative_path: str, size_bytes: int) -> bool:
@@ -54,15 +55,12 @@ def _allowed_path(relative_path: str) -> PurePosixPath | None:
         return None
     if any(part.lower() in BLOCKED_PATH_PARTS for part in path.parts):
         return None
-    if path.suffix.lower() in BLOCKED_SUFFIXES:
-        return None
     return path if path.name == "Dockerfile" or path.suffix.lower() in ALLOWED_SUFFIXES else None
 
 
 def import_sources(
     *, repository: SQLiteRepository, task_id: int, kind: str, uploads: list[ImportUpload], label: str | None = None
 ) -> ImportSummary:
-    imported_count = 0
     sources = []
     total_text_bytes = 0
     skipped_paths: list[str] = []
@@ -72,6 +70,10 @@ def import_sources(
         path = _allowed_path(upload.relative_path)
         if path is None:
             skipped_paths.append(upload.relative_path)
+            continue
+        if total_text_bytes >= MAX_TEXT_BYTES_PER_IMPORT:
+            skipped_paths.append(upload.relative_path)
+            errors.append(f"{upload.relative_path}: 本批次入库文本已达到 10 MB 上限，请分批导入")
             continue
         content = upload.content
         if not isinstance(content, bytes):
@@ -88,10 +90,12 @@ def import_sources(
             continue
         if not chunks:
             skipped_paths.append(upload.relative_path)
+            errors.append(f"{upload.relative_path}: 没有可导入的正文，请检查文件内容")
             continue
         text_size = sum(len(chunk.text.encode("utf-8")) for chunk in chunks)
         if total_text_bytes + text_size > MAX_TEXT_BYTES_PER_IMPORT:
             skipped_paths.append(upload.relative_path)
+            errors.append(f"{upload.relative_path}: 本批次入库文本将超过 10 MB 上限，请分批导入")
             continue
         source = repository.create_source(
             task_id=task_id,
@@ -102,16 +106,15 @@ def import_sources(
         )
         sources.append(source)
         total_text_bytes += text_size
-        imported_count += 1
 
     if len(uploads) > MAX_FILES_PER_IMPORT:
         skipped_paths.extend(upload.relative_path for upload in uploads[MAX_FILES_PER_IMPORT:])
-    return ImportSummary(imported_count, skipped_paths, errors, sources)
+    return ImportSummary(len(sources), skipped_paths, errors, sources)
 
 
 def normalize_relative_path(relative_path: str) -> str | None:
     candidate = relative_path.replace("\\", "/")
-    if ":" in candidate or any(part in {"", ".", ".."} for part in candidate.split("/")):
+    if ":" in candidate or any(ord(char) < 32 for char in candidate) or any(part in {"", ".", ".."} for part in candidate.split("/")):
         return None
     return candidate
 
@@ -121,7 +124,10 @@ def parse_content(relative_path: str, content: bytes):
     if suffix in {".docx", ".pdf"}:
         try:
             return parse_docx(content) if suffix == ".docx" else parse_pdf(content)
-        except (BadZipFile, PyPdfError, KeyError, SyntaxError) as error:
+        except (BadZipFile, PyPdfError, KeyError, SyntaxError, RuntimeError, ZlibError, EOFError) as error:
             raise ValueError("无法读取文档，请检查文件格式、完整性或加密设置") from error
-    text = content.decode("utf-8")
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError as error:
+        raise ValueError("无法读取文本编码，请转换为 UTF-8 后重试") from error
     return parse_markdown(text) if suffix == ".md" else parse_text(text)

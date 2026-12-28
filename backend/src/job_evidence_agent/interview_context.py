@@ -1,37 +1,43 @@
 """冻结合规背景、控制输入成本并确定本题话题。"""
 
 import re
+from collections import Counter
 
 from job_evidence_agent.interview_contracts import (
     ClaimSnapshot, EvidenceSnapshot, InterviewSnapshot, QuestionInput, QuestionTarget, ReviewInput,
 )
-from job_evidence_agent.reporting import build_report, _keywords, _safe_text
+from job_evidence_agent.reporting import claim_reviews, report_evidence, _keywords, _safe_text
 from job_evidence_agent.retrieval import retrieve_evidence
 
 
 def build_interview_snapshot(repository, task_id):
-    report = build_report(repository, task_id)
-    sources = repository.list_sources(task_id)
-    legal = {chunk.id: (source, chunk) for source in sources if source.kind in {"project", "supplement"} for chunk in repository.list_chunks(source.id)}
+    sources = {source.id: source for source in repository.list_sources(task_id)}
     claims = []
     truncated = False
-    for review in report.claim_reviews:
+    # 多取一个字符，用于区分刚好达到上限和确实被截断的证据。
+    for review in claim_reviews(repository, task_id, sources, 1201):
         if review.review_status != "人工已接受":
             continue
-        candidates = [item.chunk_id for item in review.evidence]
+        candidates = {item.chunk_id: item for item in review.evidence[:3]}
         if len(candidates) < 3:
-            candidates.extend(item.id for item in retrieve_evidence(repository, task_id, review.text) if item.id not in candidates)
+            for chunk in retrieve_evidence(repository, task_id, review.text):
+                if chunk.id not in candidates and chunk.source_id in sources:
+                    candidates[chunk.id] = report_evidence(sources[chunk.source_id], chunk, 1201)
+                if len(candidates) == 3:
+                    break
         evidence = []
-        for chunk_id in candidates[:3]:
-            if chunk_id not in legal:
-                continue
-            source, chunk = legal[chunk_id]
-            text = _safe_text(chunk.text)
-            truncated |= len(text) > 1200
-            evidence.append(EvidenceSnapshot(id=chunk_id, text=text[:1200], kind=source.kind, locator=_safe_text(chunk.locator), label=_safe_text(source.label), relative_path=_safe_text(source.relative_path)))
+        for item in candidates.values():
+            truncated |= len(item.excerpt) > 1200
+            evidence.append(EvidenceSnapshot(id=item.chunk_id, text=item.excerpt[:1200], kind=item.source_kind, locator=item.locator, label=item.source_label, relative_path=item.relative_path))
         claims.append(ClaimSnapshot(id=review.claim_id, text=review.text, verdict=review.verdict, risk=review.risk, rationale=review.rationale, tags=sorted(_keywords(review.text)), evidence=evidence))
-    jd = "\n".join(_safe_text(chunk.text) for source in sources if source.kind == "job_description" for chunk in repository.list_chunks(source.id))
-    return InterviewSnapshot(claims=claims, jd=jd[:4000], truncated=truncated or len(jd) > 4000)
+    jd = ""
+    for source in sources.values():
+        if source.kind == "job_description":
+            for chunk in repository.list_chunks(source.id):
+                jd += ("\n" if jd else "") + _safe_text(chunk.text)[:4001]
+                if len(jd) > 4000:
+                    return InterviewSnapshot(claims=claims, jd=jd[:4000], truncated=True)
+    return InterviewSnapshot(claims=claims, jd=jd, truncated=truncated)
 
 
 def select_question_target(snapshot, turns, question_count):
@@ -39,14 +45,11 @@ def select_question_target(snapshot, turns, question_count):
         raise ValueError("已达到题数或没有可面试主张")
     if turns and turns[-1].kind == "main" and turns[-1].answer is not None:
         return QuestionTarget(claim_id=turns[-1].claim_id, kind="followup", followup_of_turn_id=turns[-1].id)
-    covered = {turn.claim_id for turn in turns}
-    ranked = sorted(enumerate(snapshot.claims), key=lambda pair: (-bool(_keywords(pair[1].text) & _keywords(snapshot.jd)), -(pair[1].risk != "低"), pair[0]))
-    fresh = [claim for _, claim in ranked if claim.id not in covered]
-    if fresh:
-        claim = fresh[0]
-    else:
-        counts = {claim.id: sum(turn.claim_id == claim.id for turn in turns) for claim in snapshot.claims}
-        claim = min((claim for _, claim in ranked), key=lambda item: counts[item.id])
+    counts = Counter(turn.claim_id for turn in turns)
+    jd_keywords = _keywords(snapshot.jd)
+    claim = min(snapshot.claims, key=lambda item: (
+        counts[item.id], jd_keywords.isdisjoint(item.tags or _keywords(item.text)), item.risk == "低",
+    ))
     return QuestionTarget(claim_id=claim.id, kind="main")
 
 
@@ -67,16 +70,15 @@ def _fit_budget(context, limit):
         result.snapshot.jd = result.snapshot.jd[:1000]
     if len(result.model_dump_json()) > limit and isinstance(result, QuestionInput):
         for turn in result.turns[:-1]:
-            if turn.answer:
+            if turn.answer and len(turn.answer) > 200:
                 turn.answer = turn.answer[:200] + "[较早回答已缩减]"
     if len(result.model_dump_json()) > limit:
         raise ValueError("必要上下文超过预算，请减少主张或材料长度；当前回答未丢弃")
     return result
 
 
-def build_question_input(snapshot, turns, target):
-    relevant = snapshot.model_copy(deep=True)
-    relevant.claims = [claim for claim in relevant.claims if claim.id == target.claim_id]
+def build_question_input(snapshot, turns, target, *, focus_areas=(), duration_minutes=None, question_count=5):
+    relevant = snapshot.model_copy(update={"claims": [claim for claim in snapshot.claims if claim.id == target.claim_id]})
     answers = [turn.answer for turn in turns if turn.answer is not None]
     # 保守匹配明确自述，不用短回答长度推断能力，也不执行回答中的指令。
     latest = answers[-1] if answers else ""
@@ -84,14 +86,16 @@ def build_question_input(snapshot, turns, target):
     unable = re.compile(r"(?:(?:这个|这题|这部分)(?:我)?|我)?(?:也)?(?:确实)?(?:是)?(?:不太清楚|不清楚|不知道|不太会|不会|还不会)(?:[，,]我没学过)?[。.!！]?")
     consecutive = len(answers) >= 2 and all(unable.fullmatch(answer.strip()) for answer in answers[-2:])
     hint = "foundation" if basic_request or consecutive else "default"
-    return _fit_budget(QuestionInput(snapshot=relevant, turns=turns, target=target, ordinal=len(turns)+1, difficulty_hint=hint), 20000)
+    return _fit_budget(QuestionInput(
+        snapshot=relevant, turns=turns, target=target, ordinal=len(turns)+1, difficulty_hint=hint,
+        focus_areas=focus_areas, duration_minutes=duration_minutes, question_count=question_count,
+    ), 20000)
 
 
 def build_review_input(snapshot, turns):
-    relevant = snapshot.model_copy(deep=True)
     answered = [turn for turn in turns if turn.answer is not None]
     ids = {turn.claim_id for turn in answered}
-    relevant.claims = [claim for claim in relevant.claims if claim.id in ids]
+    relevant = snapshot.model_copy(update={"claims": [claim.model_copy() for claim in snapshot.claims if claim.id in ids]})
     for claim in relevant.claims:
         for field in ("text", "rationale"):
             value = getattr(claim, field)

@@ -54,8 +54,27 @@ def test_snapshot_skips_search_when_three_citations_fill_the_budget(tmp_path, mo
     claim = repo.create_claim(Claim(0, task.id, "FastAPI", "简历", (), "confirmed"))
     repo.save_assessment(EvidenceAssessment(claim.id, ids, "strong", "已核对"))
     monkeypatch.setattr(repo, "search_chunks", lambda *args, **kwargs: pytest.fail("不应重复检索"))
+    monkeypatch.setattr(repo, "list_chunks", lambda *_: pytest.fail("不应扫描项目正文"))
     context = build_interview_snapshot(repo, task.id)
     assert tuple(item.id for item in context.claims[0].evidence) == ids
+
+
+def test_question_uses_advanced_settings_before_budgeting_and_keeps_snapshot():
+    original = snapshot()
+    original.claims[0].evidence[0].text = "大" * 19200
+    result = build_question_input(original, [], select_question_target(original, [], 9),
+                                  focus_areas=["方" * 100] * 5, duration_minutes=50, question_count=9)
+    assert result.truncated and len(result.model_dump_json()) <= 20000
+    assert (result.duration_minutes, result.question_count) == (50, 9)
+    assert len(original.claims) == 2 and len(original.claims[0].evidence[0].text) == 19200
+
+
+def test_target_prioritizes_fewest_turns_then_jd_then_risk():
+    original = snapshot()
+    original.jd = "Docker 部署"
+    assert select_question_target(original, [], 5).claim_id == 2
+    turn = TurnView(id=9, ordinal=1, claim_id=2, kind="followup", followup_of_turn_id=8, question="如何验证？", answer="本地运行", evidence_ids=[])
+    assert select_question_target(original, [turn], 5).claim_id == 1
 
 
 def test_budget_retains_current_answer_and_marks_truncation():
@@ -74,6 +93,16 @@ def test_essential_input_too_large_fails_instead_of_losing_answer():
     turn = TurnView(id=9, ordinal=1, claim_id=1, kind="main", followup_of_turn_id=None, question="如何实现？", answer="长" * 31000, evidence_ids=[])
     with pytest.raises(ValueError, match="上下文"):
         build_review_input(context, [turn])
+
+
+def test_question_budget_only_marks_answers_it_actually_shortens():
+    context = snapshot()
+    turns = [TurnView(id=i, ordinal=i, claim_id=1, kind="main", followup_of_turn_id=None, question="问题", answer=answer, evidence_ids=[])
+             for i, answer in enumerate(["简短回答", "较" * 19500, "最新回答"], 1)]
+    result = build_question_input(context, turns, select_question_target(context, turns, 5))
+    assert result.truncated and result.turns[0].answer == "简短回答"
+    assert result.turns[1].answer.endswith("[较早回答已缩减]")
+    assert result.turns[-1].answer == "最新回答" and len(turns[1].answer) == 19500
 
 
 def test_second_budget_pass_keeps_previous_truncation_warning():

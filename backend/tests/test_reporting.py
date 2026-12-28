@@ -15,8 +15,9 @@ def test_report_only_includes_confirmed_claims_with_locator(tmp_path: Path) -> N
     report = build_report(repository, task.id)
     markdown = report_to_markdown(report)
 
-    assert report.confirmed_claims == (("熟悉 FastAPI，API_KEY=sk-secret123", "C:\\Users\\Syh\\resume.md"),)
-    assert report.insufficient_claims == ("熟悉 FastAPI，API_KEY=sk-secret123", "掌握 Kubernetes")
+    assert report.confirmed_claims == (("熟悉 FastAPI，API_KEY=[敏感信息已隐藏]", "[本机路径已隐藏]"),)
+    assert report.insufficient_claims == ("熟悉 FastAPI，API_KEY=[敏感信息已隐藏]", "掌握 Kubernetes")
+    assert "sk-secret123" in repository.list_claims(task.id)[0].text
     assert "人工已接受" in markdown
     assert "[本机路径已隐藏]" in markdown
     assert "API Key" not in markdown
@@ -150,3 +151,47 @@ def test_redaction_preserves_https_and_hides_windows_paths():
     value = _safe_text(r"https://example.com/path C:\Users\person\file.txt")
     assert "https://example.com/path" in value
     assert r"C:\Users" not in value and "[本机路径已隐藏]" in value
+
+
+def test_markdown_export_treats_html_and_image_syntax_as_material(tmp_path):
+    repo = SQLiteRepository(tmp_path / "export.db")
+    task = repo.create_task("导出")
+    text = '使用 FastAPI <img src="https://example.com/pixel">\n![说明](https://example.com/pixel)'
+    repo.create_claim(Claim(0, task.id, text, "简历", (), "confirmed"))
+    report = build_report(repo, task.id)
+    markdown = report_to_markdown(report)
+    assert "<img" not in markdown and "![说明](" not in markdown
+    assert "&lt;img" in markdown and "https://example.com/pixel" in markdown
+    assert report.claim_reviews[0].text == text
+
+
+def test_sensitive_values_cannot_reappear_as_jd_keywords_or_summary_fields(tmp_path):
+    repo = SQLiteRepository(tmp_path / "db.sqlite3")
+    task = repo.create_task("岗位")
+    source = repo.create_source(task_id=task.id, kind="job_description", label="岗位", relative_path="jd.md")
+    repo.create_chunk(source_id=source.id, text=r"使用 FastAPI，配置token=private123 C:\Users\localname\a", locator="全文", language="zh")
+    repo.create_claim(Claim(0, task.id, "使用密钥sk-abcdef0123测试 MODEL_API_KEY=private123", "简历", (), "confirmed"))
+    report = build_report(repo, task.id)
+    for secret in ["private123", "localname", "abcdef0123"]:
+        assert secret not in repr(report) and secret not in report_to_markdown(report)
+    assert "fastapi" in report.jd_requirements[0].keywords
+
+
+def test_report_reads_only_cited_chunks_and_redacts_shared_citation_once(tmp_path, monkeypatch):
+    from job_evidence_agent import reporting
+    from unittest.mock import Mock
+
+    repo = SQLiteRepository(tmp_path / "db.sqlite3")
+    task = repo.create_task("岗位")
+    source = repo.create_source(task_id=task.id, kind="project", label="项目", relative_path="app.py")
+    chunk = repo.create_chunk(source_id=source.id, text="t" * 2000, locator="全文", language="en")
+    repo.create_chunk(source_id=source.id, text="其他文件", locator="未引用", language="zh")
+    for text in ["使用 Python", "实现接口"]:
+        claim = repo.create_claim(Claim(0, task.id, text, "简历", (), "confirmed"))
+        repo.save_assessment(EvidenceAssessment(claim.id, (chunk.id,), "partial", "说明"))
+    monkeypatch.setattr(repo, "list_chunks", lambda *_: pytest.fail("不应读取全部项目材料"))
+    render = Mock(wraps=reporting.report_evidence)
+    monkeypatch.setattr(reporting, "report_evidence", render)
+    report = build_report(repo, task.id)
+    assert report.claim_reviews[1].evidence[0].excerpt == "t" * 600
+    render.assert_called_once_with(source, chunk, 600)

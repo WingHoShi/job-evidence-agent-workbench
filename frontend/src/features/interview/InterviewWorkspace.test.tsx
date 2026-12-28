@@ -70,3 +70,22 @@ test("报告未生成时解释面试锁定原因且不请求模型", () => {
   expect(screen.getByText("生成审计报告后可开始模拟面试")).toBeInTheDocument();
   expect(fetcher).not.toHaveBeenCalled();
 });
+
+test("切换已完成会话时不会沿用上一轮附带引用原文的选择", async () => {
+  const rows = [9, 8].map(id => ({ id, task_id: 7, version: 2, status: "completed", question_count: 2 }));
+  const completed = (id: number) => sessionFixture({ id, status: "completed", review: {
+    summary: { answered_count: 0, unanswered_count: 0, question_count: 2, partial: true, covered_claim_ids: [], uncovered_claims: [], context_truncated: false },
+    notice: `第 ${id} 轮`, turns: [], turn_reviews: [], consistency: [], omissions: [], technical_gaps: [], next_steps: [], evidence: [],
+  } });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(jsonResponse(rows))
+    .mockResolvedValueOnce(jsonResponse(completed(9))).mockResolvedValueOnce(jsonResponse(completed(8))));
+  render(<InterviewWorkspace taskId={7} reportReady onChanged={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "导出复盘" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /附带引用原文/ }));
+  fireEvent.click(screen.getByText("历史面试 · 2 轮"));
+  fireEvent.click(screen.getByRole("button", { name: "查看复盘 #8" }));
+  await screen.findByText("第 8 轮");
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "导出复盘" }));
+  expect(screen.getByRole("checkbox", { name: /附带引用原文/ })).not.toBeChecked();
+});

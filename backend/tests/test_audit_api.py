@@ -56,6 +56,20 @@ def test_supplement_keeps_the_same_claim_in_review(tmp_path: Path) -> None:
     assert "补充证据已接收" in response.json()["message"]
 
 
+def test_restart_from_another_tab_preserves_undo_priority_and_events(tmp_path):
+    client = TestClient(create_app(database_path=tmp_path / "workbench.sqlite3"))
+    task_id, ids = _task_with_two_claims(client)
+    base = f"/api/tasks/{task_id}"
+    first = client.post(base + "/audit/start").json()
+    assert client.post(base + "/audit/start").json() == first
+    for claim_id in ids:
+        client.post(base + "/audit/review", json={"decision": "rejected", "claim_id": claim_id})
+    for claim_id in ids:
+        undone = client.post(f"{base}/claims/{claim_id}/undo-review").json()
+    assert undone["claim_id"] == ids[1]
+    assert client.post(base + "/audit/start").json() == undone
+
+
 def test_risky_accept_requires_explicit_acknowledgement_before_any_changes(tmp_path: Path) -> None:
     client = TestClient(create_app(database_path=tmp_path / "workbench.sqlite3"))
     task_id, ids = _task_with_two_claims(client)

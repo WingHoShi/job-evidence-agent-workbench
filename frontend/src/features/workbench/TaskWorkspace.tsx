@@ -94,7 +94,7 @@ export function TaskWorkspace({ initialTaskId }: { initialTaskId?: number }) {
       const response = await fetch("/api/tasks");
       if (!response.ok) throw new Error();
       const rows = await response.json() as { id: number; name: string; status: string }[];
-      if (!Array.isArray(rows)) throw new Error();
+      if (!Array.isArray(rows) || rows.some(row => !Number.isSafeInteger(row?.id) || row.id <= 0 || typeof row.name !== "string")) throw new Error();
       setTaskList(rows);
     } catch { setPickerError("任务列表读取失败，请重试；当前任务未改变。"); }
     finally { setPickerBusy(false); }
@@ -114,6 +114,7 @@ export function TaskWorkspace({ initialTaskId }: { initialTaskId?: number }) {
 
   const createTask = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (creating || !taskName.trim()) return;
     setMessage(null);
     setCreating(true);
     try {
@@ -122,8 +123,12 @@ export function TaskWorkspace({ initialTaskId }: { initialTaskId?: number }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: taskName }),
       });
-      if (!response.ok) throw new Error("创建任务失败，请检查任务名称后重试");
+      if (!response.ok && response.status < 500) {
+        setMessage("创建任务未通过，请检查任务名称后重试。");
+        return;
+      }
       const created = (await response.json()) as { id: number };
+      if (!response.ok || !Number.isSafeInteger(created?.id) || created.id <= 0) throw new Error();
       activeId.current = created.id;
       createDialog.current?.close();
       setSnapshot(null);
@@ -133,7 +138,7 @@ export function TaskWorkspace({ initialTaskId }: { initialTaskId?: number }) {
       setTaskId(created.id);
       setActivePage("materials");
     } catch {
-      setMessage("创建任务失败，请检查连接和任务名称后重试。");
+      setMessage("未确认任务创建结果，请先通过“切换任务”核对列表，避免重复创建。");
     } finally {
       setCreating(false);
     }
@@ -142,8 +147,8 @@ export function TaskWorkspace({ initialTaskId }: { initialTaskId?: number }) {
   const taskForm = (
     <form onSubmit={createTask}>
       <label htmlFor="task-name">任务名称</label>
-      <input id="task-name" value={taskName} onChange={(event) => setTaskName(event.target.value)} placeholder="例如：AI 应用开发岗位" required />
-      <button className="primary-button" type="submit" disabled={creating}>{creating ? "正在创建…" : "创建任务"}</button>
+      <input id="task-name" value={taskName} disabled={creating} onChange={(event) => setTaskName(event.target.value)} placeholder="例如：AI 应用开发岗位" required />
+      <button className="primary-button" type="submit" disabled={creating || !taskName.trim()}>{creating ? "正在创建…" : "创建任务"}</button>
     </form>
   );
 

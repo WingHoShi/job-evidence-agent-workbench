@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
-import re
 import sqlite3
 from collections.abc import Iterable, Iterator
 from contextlib import closing, contextmanager
+from itertools import batched
 from pathlib import Path
+
+from job_evidence_agent.taxonomy import chinese_terms
 
 from job_evidence_agent.models import (
     Claim,
@@ -76,12 +78,6 @@ class SQLiteRepository:
             ).fetchall()
         return [Source(*row) for row in rows]
 
-    def update_source_label(self, source_id: int, label: str) -> None:
-        with self._connect() as connection:
-            connection.execute(
-                "UPDATE sources SET label = ? WHERE id = ?", (label, source_id)
-            )
-
     def create_chunk(
         self, *, source_id: int, text: str, locator: str, language: str
     ) -> EvidenceChunk:
@@ -117,6 +113,22 @@ class SQLiteRepository:
             ).fetchall()
         return [EvidenceChunk(*row) for row in rows]
 
+    def cited_chunks(self, task_id: int, ids: Iterable[int]) -> Iterator[EvidenceChunk]:
+        valid_ids = {key for key in ids if type(key) is int and 0 < key < 2**63}
+        if not valid_ids:
+            return
+        with self._connect() as connection:
+            for batch in batched(valid_ids, 500):
+                rows = connection.execute(
+                    f"""SELECT c.id, c.source_id, c.text, c.locator, c.language
+                        FROM evidence_chunks c JOIN sources s ON s.id = c.source_id
+                        WHERE s.task_id = ? AND s.kind IN ('project', 'supplement')
+                        AND c.id IN ({','.join('?' for _ in batch)})""",
+                    (task_id, *batch),
+                )
+                for row in rows:
+                    yield EvidenceChunk(*row)
+
     def preview_chunks(self, source_id: int, offset: int, limit: int) -> tuple[int, list[EvidenceChunk]]:
         with self._connect() as connection:
             connection.execute("BEGIN")
@@ -131,10 +143,11 @@ class SQLiteRepository:
         return total, [EvidenceChunk(*row) for row in rows]
 
     def search_chunks(self, task_id: int, query: str, limit: int) -> list[EvidenceChunk]:
-        terms = [term for term in query.replace("/", " ").split() if term]
-        if not terms:
+        query = query[:4000].replace("\x00", " ").replace('"', " ").replace("/", " ")
+        terms = list(dict.fromkeys(query.split()))[:64]
+        if not terms or limit <= 0:
             return []
-        fts_query = " OR ".join(f'"{term.replace(chr(34), "")}"' for term in terms)
+        fts_query = " OR ".join(f'"{term}"' for term in terms)
         with self._connect() as connection:
             rows = connection.execute(
                 """
@@ -149,18 +162,25 @@ class SQLiteRepository:
                 """,
                 (task_id, fts_query, limit),
             ).fetchall()
-        chunks = [EvidenceChunk(*row) for row in rows]
-        chinese = re.findall(r"[\u4e00-\u9fff]{2,}", query)
-        terms = list(dict.fromkeys(part for word in chinese for part in ([word] if len(word) <= 4 else [word[i:i+4] for i in range(len(word)-3)])))[:32]
-        if terms and len(chunks) < limit:
-            with self._connect() as connection:
+            chunks = [EvidenceChunk(*row) for row in rows]
+            terms = chinese_terms(query)
+            if terms and len(chunks) < limit:
+                # 先对本任务的合规片段排名，仅取回前排正文，避免早期弱匹配挤掉后续强匹配。
+                score = " + ".join("(instr(c.text, ?) > 0)" for _ in terms)
                 candidates = connection.execute(
-                    "SELECT c.id, c.source_id, c.text, c.locator, c.language FROM evidence_chunks c JOIN sources s ON s.id=c.source_id WHERE s.task_id=? AND s.kind IN ('project', 'supplement') AND (" + " OR ".join("instr(c.text, ?) > 0" for _ in terms) + ") ORDER BY c.id LIMIT 200",
-                    (task_id, *terms),
-                ).fetchall()
-            candidates.sort(key=lambda row: -sum(term in row[2] for term in terms))
-            seen = {chunk.id for chunk in chunks}
-            chunks.extend(EvidenceChunk(*row) for row in candidates if row[0] not in seen)
+                    f"""WITH ranked AS (
+                            SELECT c.id, {score} AS hits FROM evidence_chunks c
+                            JOIN sources s ON s.id = c.source_id
+                            WHERE s.task_id = ? AND s.kind IN ('project', 'supplement')
+                            ORDER BY hits DESC, c.id LIMIT ?
+                        )
+                        SELECT c.id, c.source_id, c.text, c.locator, c.language
+                        FROM ranked r JOIN evidence_chunks c ON c.id = r.id
+                        WHERE r.hits > 0 ORDER BY r.hits DESC, r.id""",
+                    (*terms, task_id, limit),
+                )
+                seen = {chunk.id for chunk in chunks}
+                chunks.extend(EvidenceChunk(*row) for row in candidates if row[0] not in seen)
         return chunks[:limit]
 
     def create_claim(self, claim: Claim) -> Claim:

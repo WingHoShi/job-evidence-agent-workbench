@@ -29,6 +29,15 @@ def test_v2_requires_explicit_initialization_and_config(tmp_path):
     assert model.questions == []
 
 
+def test_incomplete_interview_tables_do_not_unlock_generation(tmp_path):
+    client, task, repo, model = fixture(tmp_path, initialize=False)
+    with repo._connect() as connection:
+        connection.execute("CREATE TABLE interview_v2_sessions (id INTEGER PRIMARY KEY)")
+    response = client.post(f"/api/v2/tasks/{task.id}/interviews", json={"request_key": "start-key"})
+    assert response.status_code == 503 and "表不完整" in response.json()["detail"]
+    assert not model.questions and not InterviewStore(repo).is_initialized()
+
+
 def test_v2_full_chain_and_reload_do_not_write_evidence_or_regenerate(tmp_path):
     client, task, repository, model = fixture(tmp_path)
     created = client.post(f"/api/v2/tasks/{task.id}/interviews", json={"request_key": "start-key", "question_count": 2})

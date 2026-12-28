@@ -2,6 +2,12 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { InterviewReviewPage } from "./InterviewReviewPage";
 import type { InterviewReview } from "./interviewApi";
+import { literal } from "../../markdown";
+
+test("大量零散反引号不会超过 JavaScript 函数参数上限", () => {
+  const text = "`x".repeat(200000) + "````";
+  expect(literal(text)).toBe("`````text\n" + text + "\n`````");
+});
 
 function fixture(): InterviewReview {
   const point = { text: "先练习路由", turn_ids: [1], claim_ids: [2], evidence_ids: [8] };

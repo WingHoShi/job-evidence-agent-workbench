@@ -11,10 +11,30 @@ from pydantic import BaseModel, ConfigDict, StrictInt, StringConstraints
 
 from job_evidence_agent.models import Claim, EvidenceAssessment, EvidenceChunk
 from job_evidence_agent.settings import ModelConfig
+from job_evidence_agent.taxonomy import chinese_terms
 
 
 class ModelConnectionError(Exception):
     """可以安全展示给用户的模型连接错误。"""
+
+
+def _unsupported_json(response: httpx.Response) -> bool:
+    text = response.text.lower()
+    return (response.status_code in {400, 422}
+            and any(term in text for term in ("response_format", "json_object"))
+            and any(term in text for term in ("unsupported", "not supported", "does not support", "不支持")))
+
+
+def _completion_content(choice: dict) -> str:
+    if not isinstance(choice, dict) or choice.get("finish_reason") not in {None, "stop"}:
+        raise ValueError("模型未正常完成")
+    content = choice["message"]["content"]
+    if not isinstance(content, str):
+        raise ValueError("内容非文本")
+    lines = content.strip().splitlines()
+    if len(lines) >= 3 and lines[0].lower() in {"```json", "```"} and lines[-1] == "```":
+        return "\n".join(lines[1:-1])
+    return content
 
 
 class OpenAICompatibleClient:
@@ -71,10 +91,8 @@ class OpenAICompatibleClient:
                 raise ModelConnectionError("模型请求超时；服务商可能已计费，请确认后重试") from error
             except httpx.HTTPError as error:
                 raise ModelConnectionError("无法连接模型服务，请检查网络与 Base URL") from error
-            if response.is_error:
-                raw = response.text.lower()
-                unsupported = response.status_code in {400, 422} and any(term in raw for term in ("response_format", "json_object")) and any(term in raw for term in ("unsupported", "not supported", "does not support", "不支持"))
-                if attempt == 0 and json_mode and unsupported:
+            if not response.is_success:
+                if attempt == 0 and _unsupported_json(response):
                     json_mode = False
                     continue
                 if response.status_code in {401, 403}:
@@ -88,7 +106,7 @@ class OpenAICompatibleClient:
                 body = response.json()
                 if not isinstance(body, dict) or not isinstance(body.get("choices"), list) or not body["choices"]:
                     raise ValueError("响应封套不符合协议")
-                usage = body.get("usage") if isinstance(body, dict) else None
+                usage = body.get("usage")
                 if isinstance(usage, dict):
                     for key, val in usage.items():
                         if key in {"prompt_tokens", "completion_tokens", "total_tokens"} and type(val) is int and val >= 0:
@@ -99,15 +117,7 @@ class OpenAICompatibleClient:
                 if choice.get("finish_reason") == "length":
                     message = "复盘输出被截断（达到服务商长度上限），未保存不完整复盘；回答已保存。请勿连续重试，确认后可重试本轮复盘（可能计费）。" if issubclass(schema, GeneratedReview) else "题目输出被截断（达到服务商长度上限），未保存不完整题目；请确认后重试（可能计费）。"
                     raise ModelConnectionError(message)
-                if choice.get("finish_reason") not in {None, "stop"}:
-                    raise ValueError("模型未正常完成")
-                content = choice["message"]["content"]
-                if not isinstance(content, str):
-                    raise ValueError("内容非文本")
-                lines = content.strip().splitlines()
-                if len(lines) >= 3 and lines[0].lower() in {"```json", "```"} and lines[-1] == "```":
-                    content = "\n".join(lines[1:-1])
-                value = schema.model_validate_json(content)
+                value = schema.model_validate_json(_completion_content(choice))
                 validate(value, context)
                 return ModelResult(value=value, usage=accumulated_usage or None)
             except (KeyError, IndexError, TypeError, ValueError):
@@ -132,21 +142,29 @@ class OpenAICompatibleClient:
 
         if response.status_code in {401, 403}:
             raise ModelConnectionError("模型服务拒绝了 API Key，请检查后重试")
-        if response.is_error:
+        if not response.is_success:
             raise ModelConnectionError("模型或 Base URL 不可用，请检查配置后重试")
+        try:
+            content = response.json()["choices"][0]["message"]["content"]
+            if not isinstance(content, str):
+                raise ValueError
+        except (KeyError, IndexError, TypeError, ValueError) as error:
+            raise ModelConnectionError("未收到有效的聊天接口响应，请检查 Base URL 与模型兼容性") from error
 
     def assess_evidence(
         self, config: ModelConfig, claim: Claim, candidates: list[EvidenceChunk]
     ) -> EvidenceAssessment:
         if len(claim.text) > 4000:
             raise ModelConnectionError("主张超过审计输入上限，请缩短后重试")
+        words = re.findall(r"[A-Za-z0-9_+#.-]{3,}", claim.text.lower())
+        terms = list(dict.fromkeys(words))[:32] + sorted(chinese_terms(claim.text), key=len, reverse=True)
+
         def excerpt(text: str) -> str:
             if len(text) <= 2000:
                 return text
-            words = re.findall(r"[A-Za-z0-9_+#.-]{3,}|[\u4e00-\u9fff]{2,}", claim.text)
-            terms = [part for word in words for part in ([word] if len(word) <= 4 else [word[i:i+4] for i in range(len(word)-3)])]
-            match = next((text.lower().find(term.lower()) for term in terms if text.lower().find(term.lower()) >= 0), 0)
-            start = max(0, match - 500)
+            normalized = text.lower()
+            match = next((pos for term in terms if (pos := normalized.find(term)) >= 0), 0)
+            start = min(max(0, match - 500), len(text) - 2000)
             return f"[摘录字符 {start + 1}-{min(len(text), start + 2000)}，原文共 {len(text)} 字符]\n" + text[start:start + 2000]
         prompt = {
             "claim": claim.text,
@@ -185,15 +203,9 @@ class OpenAICompatibleClient:
             except httpx.HTTPError as error:
                 raise ModelConnectionError("无法连接到模型服务，请检查 Base URL 和网络") from error
 
-            if response.is_error:
+            if not response.is_success:
                 # 仅在服务明确拒绝 JSON 模式时兼容重试，不回显服务商原文。
-                error_text = response.text.lower()
-                unsupported_json = (
-                    response.status_code in {400, 422}
-                    and any(term in error_text for term in ("response_format", "json_object"))
-                    and any(term in error_text for term in ("not supported", "unsupported", "does not support", "不支持"))
-                )
-                if attempt == 0 and use_json_mode and unsupported_json:
+                if attempt == 0 and _unsupported_json(response):
                     use_json_mode = False
                     continue
                 if response.status_code in {401, 403}:
@@ -207,16 +219,11 @@ class OpenAICompatibleClient:
                 raise ModelConnectionError(f"模型服务拒绝了请求参数（HTTP {response.status_code}），请检查模型与兼容接口配置")
 
             try:
-                content = response.json()["choices"][0]["message"]["content"]
-                if not isinstance(content, str) or not content.strip():
-                    raise ValueError("响应内容为空或不是文本")
-                content = content.strip()
-                # 兼容仅被代码围栏包裹的完整 JSON，不从任意说明文字中猜测 JSON。
-                lines = content.splitlines()
-                if len(lines) >= 3 and lines[0].lower() in {"```json", "```"} and lines[-1] == "```":
-                    content = "\n".join(lines[1:-1])
-                result = AssessmentPayload.model_validate_json(content)
-                return EvidenceAssessment(claim.id, tuple(result.links), result.verdict, result.rationale)
+                choice = response.json()["choices"][0]
+                if isinstance(choice, dict) and choice.get("finish_reason") == "length":
+                    raise ModelConnectionError("模型审计输出被截断，未保存判定，请检查模型输出上限")
+                result = AssessmentPayload.model_validate_json(_completion_content(choice))
+                return EvidenceAssessment(claim.id, tuple(dict.fromkeys(result.links)), result.verdict, result.rationale)
             except (KeyError, IndexError, TypeError, ValueError):
                 messages.append({
                     "role": "user",

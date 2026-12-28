@@ -2,7 +2,43 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { isAssessment, isAuditState, isGate, TaskSnapshot } from "../workbench/types";
 
-type Evidence = { id: number; text: string; locator: string };
+type Evidence = { id: number; text: string; locator: string; relative_path?: string };
+
+function isEvidenceList(value: unknown): value is Evidence[] {
+  return Array.isArray(value) && value.every(item => Number.isSafeInteger(item?.id) && item.id > 0
+    && typeof item.text === "string" && typeof item.locator === "string"
+    && (item.relative_path === undefined || typeof item.relative_path === "string"));
+}
+
+function EvidenceList({ taskId, claimId, links, candidates }: { taskId: number; claimId: number; links: number[]; candidates?: Evidence[] }) {
+  const [saved, setSaved] = useState<Evidence[]>();
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const load = async () => {
+    setLoading(true); setFailed(false);
+    try {
+      const response = await fetch(`/api/tasks/${taskId}/claims/${claimId}/evidence?cited_only=true`);
+      if (!response.ok) throw new Error();
+      const items: unknown = await response.json();
+      if (!isEvidenceList(items) || items.some(item => !links.includes(item.id))) throw new Error();
+      setSaved(items);
+    } catch { setFailed(true); }
+    finally { setLoading(false); }
+  };
+  const items = candidates ?? saved;
+  if (!items && links.length) return <>
+    <button type="button" className="audit-text-action" disabled={loading} onClick={load}>{loading ? "正在读取引用…" : "查看已引用原文（不调用模型）"}</button>
+    {failed ? <p role="alert">引用读取失败或判定已变化，请刷新后重试。</p> : null}
+  </>;
+  return <>
+    {saved && !candidates && saved.length < new Set(links).size ? <p className="muted-copy">部分历史引用缺失或不符合证据来源要求，已跳过。</p> : null}
+    <ul className="audit-evidence-list">{items?.map(item => <li key={item.id}><details>
+      <summary>[E{item.id}] {item.relative_path ? `${item.relative_path} · ` : ""}{item.locator}{links.includes(item.id) ? " · 已引用" : ""}</summary>
+      <p>{item.text}</p></details></li>)}
+      {!items?.length ? <li className="audit-empty">{items ? "已检索，没有可核验的候选证据" : "暂无已保存的证据引用。"}</li> : null}
+    </ul>
+  </>;
+}
 export type AuditOperation = { id: number; phase: "pending" | "saved" | "unknown"; message: string };
 let nextOperationId = 0;
 class AuditRequestRejected extends Error {}
@@ -52,10 +88,11 @@ export function AuditWorkspacePage({ snapshot, onChanged, operation, onOperation
   const [showDetails, setShowDetails] = useState(false);
   const [filter, setFilter] = useState("全部");
   const [query, setQuery] = useState("");
+  const search = query.trim().toLowerCase();
   const statusLabel = (status: string) => status === "pending_review" ? "待审核" : status === "confirmed" ? "已接受" : "已拒绝";
   const visibleClaims = snapshot.claims.filter(claim => {
     const status = statusLabel(claim.status);
-    return (filter === "全部" || filter === status) && claim.text.toLowerCase().includes(query.trim().toLowerCase());
+    return (filter === "全部" || filter === status) && (!search || claim.text.toLowerCase().includes(search));
   });
   const [selectedId, setSelectedId] = useState<number | null>(snapshot.audit.claim_id ?? snapshot.claims[0]?.id ?? null);
   const [evidence, setEvidence] = useState<Record<number, Evidence[]>>({});
@@ -76,10 +113,18 @@ export function AuditWorkspacePage({ snapshot, onChanged, operation, onOperation
     onOperationChange?.(value, expectedId);
   };
 
-  const selectedClaim = snapshot.claims.find((claim) => claim.id === selectedId) ?? null;
+  const selectedClaim = visibleClaims.find((claim) => claim.id === selectedId) ?? null;
   const assessment = selectedClaim ? snapshot.assessments[String(selectedClaim.id)] : undefined;
   const gate = selectedClaim ? snapshot.gates[String(selectedClaim.id)] : undefined;
   const isCurrentAuditClaim = selectedClaim?.id === snapshot.audit.claim_id;
+  useEffect(() => {
+    if (snapshot.audit.claim_id !== null) {
+      setSelectedId(snapshot.audit.claim_id);
+      setQuery(""); setFilter("全部");
+    }
+    setConfirmAccept(false); setConfirmReject(false); setConfirmUndo(false);
+    setShowSupplement(false); setSupplement("");
+  }, [snapshot.audit.claim_id]);
 
   const selectClaim = (id: number) => {
     if (blocked) return;
@@ -90,6 +135,9 @@ export function AuditWorkspacePage({ snapshot, onChanged, operation, onOperation
     const response = await fetch(url, options);
     const body = await response.json().catch(() => null) as { detail?: unknown } | null;
     if (!response.ok) {
+      if (assessmentClaimId && [502, 503].includes(response.status) && typeof body?.detail === "string") {
+        throw new AuditRequestRejected(body.detail);
+      }
       if (response.status >= 500) throw new Error("结果尚未确认");
       throw new AuditRequestRejected(typeof body?.detail === "string" ? body.detail : "请求未通过，请检查任务状态后重试");
     }
@@ -99,7 +147,7 @@ export function AuditWorkspacePage({ snapshot, onChanged, operation, onOperation
     } else {
       const result = body as { assessment?: unknown; gate?: unknown; evidence?: Evidence[] } | null;
       if (!result || !isAssessment(result.assessment) || result.assessment.claim_id !== assessmentClaimId || !isGate(result.gate)
-        || !Array.isArray(result.evidence) || !result.evidence.every((item) => Number.isSafeInteger(item?.id) && item.id > 0 && typeof item.text === "string" && typeof item.locator === "string")) throw new Error("结果尚未确认");
+        || !isEvidenceList(result.evidence)) throw new Error("结果尚未确认");
     }
     return body;
   };
@@ -178,6 +226,9 @@ export function AuditWorkspacePage({ snapshot, onChanged, operation, onOperation
       <section className="audit-grid">
         <article className={showDetails ? "panel table-panel expanded" : "panel table-panel compact"}>
           <div className="panel-title"><h2>能力主张</h2><span>共 {snapshot.claims.length} 条 · 待审核 {snapshot.claims.filter((claim) => claim.status === "pending_review").length} 条</span></div>
+          {snapshot.audit.claim_id && !isCurrentAuditClaim ? <button className="audit-text-action" type="button" onClick={() => {
+            setQuery(""); setFilter("全部"); selectClaim(snapshot.audit.claim_id!);
+          }}>返回当前待审核主张</button> : null}
           <div className="queue-tools">
             <select aria-label="筛选审核状态" value={filter} onChange={event => setFilter(event.target.value)}>
               {["全部", "待审核", "已接受", "已拒绝"].map(value => <option key={value} value={value}>{value} ({snapshot.claims.filter(c => value === "全部" || statusLabel(c.status) === value).length})</option>)}
@@ -219,7 +270,7 @@ export function AuditWorkspacePage({ snapshot, onChanged, operation, onOperation
             <div className="audit-claim-summary"><p className="detail-claim">{selectedClaim.text}</p><p className="muted-copy">来源：{selectedClaim.resume_locator}</p></div>
             <section className={`audit-gate-panel ${!gate || gate.requires_review ? "needs-review" : ""}`}>
               <h3>审核提示</h3><p className="audit-gate-reason">{gate?.reason || "尚未运行判定"}</p>
-              <p>{assessment ? `支持程度：${verdictLabel[assessment.verdict]}。${assessment.rationale}` : "运行候选证据判定后，将显示支持程度与理由。"}</p>
+              <p>{assessment ? `支持程度：${verdictLabel[assessment.verdict]}。${assessment.rationale}` : snapshot.report_ready ? "生成报告时未判定，本条支持度已锁定。" : "运行候选证据判定后，将显示支持程度与理由。"}</p>
             </section>
             {!assessment && !snapshot.report_ready ? <button className="audit-button audit-button-primary" type="button" onClick={runAssessment} disabled={busy}>运行候选证据判定</button> : null}
             {isCurrentAuditClaim ? <div className={`audit-actions ${!assessment || !gate?.eligible || gate.requires_review ? "prioritize-evidence" : ""}`}>
@@ -231,7 +282,7 @@ export function AuditWorkspacePage({ snapshot, onChanged, operation, onOperation
             {selectedClaim.status !== "pending_review" ? <><button className="audit-button" type="button" onClick={() => setConfirmUndo(true)} disabled={busy || snapshot.report_ready}>撤销审核，返回待审核</button>{snapshot.report_ready ? <p className="muted-copy">已生成报告，暂不支持撤销审核。</p> : null}</> : null}
             <section className="audit-detail-section audit-originals">
               <div className="panel-title"><h3>候选证据</h3><span>展开核对原文</span></div>
-              <ul className="audit-evidence-list">{(evidence[selectedClaim.id] || []).length ? evidence[selectedClaim.id].map((item) => <li key={item.id}><details><summary>{item.locator}</summary><p>{item.text}</p></details></li>) : <li className="audit-empty">{evidence[selectedClaim.id] ? "已检索，没有可核验的候选证据" : "本次判定后，可在这里展开候选原文。"}</li>}</ul>
+              <EvidenceList taskId={snapshot.id} claimId={selectedClaim.id} links={assessment?.links ?? []} candidates={evidence[selectedClaim.id]} />
             </section>
           </> : <p className="audit-empty">选择一条主张后查看详情。</p>}
         </article>

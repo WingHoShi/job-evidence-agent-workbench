@@ -155,10 +155,11 @@ test("部分导入显示成功和跳过计数、错误条数，明细默认折�
   expect(onChanged).toHaveBeenCalledOnce();
 });
 
-test.each(["network", "json", "shape", "http"])("未确认导入结果（%s）不假称成功或自动重传，允许只刷新列表", async (failure) => {
+test.each(["network", "json", "shape", "count", "http"])("未确认导入结果（%s）不假称成功或自动重传，允许只刷新列表", async (failure) => {
   const fetch = vi.fn(async () => {
     if (failure === "network") throw new Error("network interrupted");
     if (failure === "json") return new Response("broken JSON");
+    if (failure === "count") return new Response(JSON.stringify({ imported_count: 2, skipped_paths: [], errors: [] }));
     if (failure === "http") return new Response(JSON.stringify({ detail: "internal" }), { status: 500 });
     return new Response(JSON.stringify({ imported_count: 1 }));
   });
@@ -167,9 +168,12 @@ test.each(["network", "json", "shape", "http"])("未确认导入结果（%s）�
   fireEvent.change(screen.getByLabelText("批量选择文件"), { target: { files: [new File(["demo"], "demo.md")] } });
   expect(await screen.findByRole("alert")).toHaveTextContent("未能确认本次导入结果");
   expect(screen.getByRole("alert")).toHaveTextContent("不要直接重复上传");
+  expect(screen.getByLabelText("批量选择文件")).toBeDisabled();
   expect(fetch).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: "刷新材料列表" }));
   await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+  await waitFor(() => expect(screen.getByLabelText("批量选择文件")).toBeEnabled());
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
@@ -240,5 +244,8 @@ test("目录上传先跳过大量依赖文件并保留合法文件", async () =>
   const form = fetchMock.mock.calls[0][1].body as FormData;
   expect(form.getAll("files")).toHaveLength(1);
   expect((form.get("files") as File).name).toBe("demo/src/app.py");
-  expect(screen.getAllByText(/路径或文件类型不允许/)).toHaveLength(1001);
+  expect(screen.getAllByText(/路径或文件类型不允许/)).toHaveLength(100);
+  fireEvent.click(screen.getByText("查看跳过与错误明细"));
+  fireEvent.click(screen.getByRole("button", { name: /继续显示跳过明细（还有 901 条）/ }));
+  expect(screen.getAllByText(/路径或文件类型不允许/)).toHaveLength(200);
 });

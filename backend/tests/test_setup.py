@@ -1,10 +1,36 @@
 from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+import pytest
 
 from fastapi.testclient import TestClient
 
 from job_evidence_agent.app import create_app
 from job_evidence_agent.model_client import ModelConnectionError
 from job_evidence_agent.settings import ModelConfig, ModelConfigStore
+
+
+@pytest.mark.parametrize("response", [httpx.Response(302), httpx.Response(200, text="<html>登录</html>"), httpx.Response(200, json={"choices": []})])
+def test_invalid_success_does_not_replace_working_model(tmp_path, response):
+    path = tmp_path / "model.env"
+    store = ModelConfigStore(path)
+    store.save(ModelConfig.create(base_url="https://example.com", model_name="old", api_key="old"))
+    client = TestClient(create_app(config_path=path, database_path=tmp_path / "db.sqlite3"))
+    with patch("job_evidence_agent.model_client.httpx.post", return_value=response) as post:
+        result = client.post("/api/setup", json={"base_url": "https://example.com", "model_name": "new", "api_key": "new"})
+    assert result.status_code == 400
+    post.assert_called_once()
+    assert store.get().model_name == "old"
+
+
+def test_invalid_config_is_rejected_before_network_and_bad_saved_types_are_ignored(tmp_path):
+    path = tmp_path / "model.env"
+    path.write_text('MODEL_BASE_URL=https://example.com\nMODEL_NAME=null\nMODEL_API_KEY=123\n')
+    assert ModelConfigStore(path).get() is None
+    for url, key in [("https://:443", "x"), ("https://a:bad", "x"), ("https://[", "x"), ("https://example.com", "中文")]:
+        with pytest.raises(ValueError):
+            ModelConfig.create(base_url=url, model_name="test", api_key=key)
 
 
 class FailingModelClient:

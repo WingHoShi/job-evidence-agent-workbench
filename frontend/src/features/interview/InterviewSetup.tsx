@@ -17,7 +17,7 @@ export function InterviewSetup({ taskId, onStarted }: { taskId: number; onStarte
       const active = rows.find((row) => row.version === 2 && row.status !== "completed");
       if (active) {
         const result = await getInterview(active.id);
-        if (result.task_id !== taskId) throw new Error("会话与当前任务不符");
+        if (result.task_id !== taskId || result.id !== active.id) throw new Error("会话与当前任务不符");
         removeLocal(`interview-start:${taskId}`); onStarted(result);
       } else { removeLocal(`interview-start:${taskId}`); setMessage(null); }
     } catch (error) { setMessage(error instanceof Error ? error.message : "状态刷新失败"); }
@@ -33,6 +33,7 @@ export function InterviewSetup({ taskId, onStarted }: { taskId: number; onStarte
       const options = { mode: advanced ? "advanced" as const : "default" as const, question_count: advanced ? questionCount : 5, duration_minutes: advanced ? durationMinutes : null, focus_areas: advanced ? focusAreas.split(/[,，]/).map((item) => item.trim()).filter(Boolean) : [] };
       if (options.focus_areas.length > 5 || options.focus_areas.some((item) => item.length > 100)) throw new Error("侧重点最多 5 项，每项最多 100 字");
       const result = await startInterview(taskId, options, requestKey(storageKey, JSON.stringify(options)));
+      if (result.task_id !== taskId) throw new Error("会话与当前任务不符，请刷新开始状态");
       removeLocal(storageKey);
       onStarted(result);
     } catch (error) { setMessage(error instanceof Error ? error.message : "开始失败，请刷新状态后重试"); }

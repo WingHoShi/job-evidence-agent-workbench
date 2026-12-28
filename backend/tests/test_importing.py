@@ -41,6 +41,23 @@ def test_allowed_file_rejects_sensitive_binary_and_oversized_paths() -> None:
     for path in ("/home/user/resume.md", r"\\server\share\a.txt", "a/./b.txt", "a//b.txt", "a.txt/"):
         assert not allowed_file(path, 100)
     assert not allowed_file("large.md", 2 * 1024 * 1024 + 1)
+    assert not allowed_file("a\x00.txt", 100)
+
+
+def test_import_reports_text_failures_and_stops_reading_at_limit(tmp_path, monkeypatch):
+    monkeypatch.setattr("job_evidence_agent.importing.MAX_TEXT_BYTES_PER_IMPORT", 4)
+    repo = SQLiteRepository(tmp_path / "db.sqlite3")
+    task = repo.create_task("限制")
+    remaining = BytesIO(b"unused")
+    result = import_sources(repository=repo, task_id=task.id, kind="project", uploads=[
+        ImportUpload("bad.txt", b"\xff"), ImportUpload("empty.txt", b"  "),
+        ImportUpload("large.txt", b"12345"), ImportUpload("ok.md", "# 示例\n1234".encode("utf-8-sig")),
+        ImportUpload("remaining.pdf", remaining),
+    ])
+    assert remaining.tell() == 0
+    assert result.skipped_paths == ["bad.txt", "empty.txt", "large.txt", "remaining.pdf"]
+    assert len(result.errors) == 4 and "UTF-8" in result.errors[0] and "分批" in result.errors[-1]
+    assert repo.list_chunks(result.sources[0].id)[0].locator == "示例"
 
 
 def test_import_excludes_unsafe_content_and_never_persists_absolute_paths(tmp_path: Path) -> None:

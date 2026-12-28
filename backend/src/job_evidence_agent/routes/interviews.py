@@ -34,7 +34,7 @@ def create_interviews_router(repository, config_store, model_client):
 
     def require_initialized():
         if not store.is_initialized():
-            raise HTTPException(503, "新版面试尚未初始化，请先按部署说明备份并迁移")
+            raise HTTPException(503, "新版面试尚未初始化或表不完整，请先备份并按部署说明核查，勿删除原数据")
 
     def require_session(session_id):
         require_initialized()

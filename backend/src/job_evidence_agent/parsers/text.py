@@ -1,5 +1,7 @@
 """纯文本解析。"""
 
+import re
+
 from job_evidence_agent.models import EvidenceChunk
 
 
@@ -11,4 +13,4 @@ def parse_text(text: str) -> list[EvidenceChunk]:
 
 
 def detect_language(text: str) -> str:
-    return "zh" if any("\u4e00" <= character <= "\u9fff" for character in text) else "en"
+    return "zh" if re.search(r"[\u4e00-\u9fff]", text) else "en"

@@ -59,3 +59,16 @@ test("旧复盘不把历史混合一致性结论伪装成简历对照，也不�
   expect(screen.getByText(/旧复盘未保存总体结论/)).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "一致性分析（历史记录，未分类）" })).toBeInTheDocument();
 });
+
+test("预算超限时仍能查看已保存原回答和出题引用", () => {
+  const review = reviewFixture();
+  review.turn_reviews = []; review.consistency = []; review.next_steps = [];
+  review.turns[0].evidence_ids = [8];
+  review.notice = "复盘输入超过预算，未调用模型。";
+  render(<InterviewReviewPage review={review} />);
+  expect(screen.getByText(/本轮已保留原始问答/)).toBeVisible();
+  fireEvent.click(screen.getByText(/第 1 题 · 主张 2/));
+  expect(screen.getByText("不会")).toBeVisible();
+  expect(screen.getByText(/\[E8\] app.py/)).toBeVisible();
+  expect(screen.queryByText(/旧复盘/)).toBeNull();
+});

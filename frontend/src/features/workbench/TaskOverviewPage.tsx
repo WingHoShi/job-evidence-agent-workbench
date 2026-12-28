@@ -6,21 +6,21 @@ export function TaskOverviewPage({ snapshot, onNavigate }: { snapshot: TaskSnaps
   const reviewed = snapshot.claims.length - pending.length;
   const riskCount = snapshot.claims.filter((claim) => {
     const verdict = snapshot.assessments[String(claim.id)]?.verdict;
-    return verdict === "none" || verdict === "conflict";
+    return verdict === "partial" || verdict === "none" || verdict === "conflict";
   }).length;
-  const needsMaterials = snapshot.sources.length === 0;
+  const needsMaterials = !snapshot.sources.some(source => source.kind === "resume");
   const needsClaims = snapshot.claims.length === 0;
+  const accepted = snapshot.claims.some(claim => claim.status === "confirmed");
   const nextPage: WorkspacePage = snapshot.audit.status === "completed"
-    ? snapshot.report_ready ? "interview" : "report"
-    : needsMaterials || needsClaims ? "materials" : "audit";
-  const nextAction = nextPage === "audit" ? "继续审核" : nextPage === "materials" ? "导入材料" : nextPage === "report" ? "生成报告" : "开始模拟面试";
+    ? snapshot.report_ready && accepted ? "interview" : "report"
+    : needsClaims ? "materials" : "audit";
+  const nextAction = nextPage === "audit" ? "继续审核" : nextPage === "materials" ? "导入材料" : nextPage === "report" ? (snapshot.report_ready ? "查看报告" : "生成报告") : "开始模拟面试";
   const nextDescription = snapshot.audit.status === "completed"
-    ? snapshot.report_ready ? "报告已就绪，可以开始一轮文字模拟面试。" : "审核已完成，生成报告后即可进入模拟面试。"
-    : needsMaterials
-      ? "先导入简历、岗位描述或项目材料"
-      : needsClaims
-        ? "材料已就绪，下一步将从材料中提取能力主张。"
-        : "逐条确认能力主张与候选证据。";
+    ? !accepted ? "没有人工接受的主张，可查看审核结论，暂时无法开始面试。"
+      : snapshot.report_ready ? "报告已就绪，可以开始一轮文字模拟面试。" : "审核已完成，生成报告后即可进入模拟面试。"
+    : !needsClaims ? "逐条确认能力主张与候选证据。"
+      : !needsMaterials ? "简历已就绪，下一步将从简历中提取能力主张。"
+        : snapshot.sources.length ? "请先导入简历，再提取能力主张。" : "先导入简历、岗位描述或项目材料";
 
   return (
     <>

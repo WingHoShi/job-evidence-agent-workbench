@@ -4,9 +4,31 @@ import { InterviewWorkspace } from "./InterviewWorkspace";
 import { InterviewPage } from "./InterviewPage";
 import { InterviewSetup } from "./InterviewSetup";
 import { sessionFixture, jsonResponse } from "./interviewFixtures.test-utils";
+import { readLocal, writeLocal, removeLocal } from "./interviewApi";
 
 beforeEach(() => sessionStorage.clear());
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+test("存储空间不足时内存中的新草稿优先于旧值，恢复后同步", () => {
+  const key = "interview-draft:7:9:1";
+  writeLocal(key, "旧内容");
+  vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new Error("quota"); });
+  writeLocal(key, "最新草稿");
+  expect(readLocal(key)).toBe("最新草稿");
+  writeLocal(key, "同步后");
+  expect(readLocal(key)).toBe("同步后");
+  removeLocal(key);
+});
+
+test("初次恢复时拒绝同一任务下错配的会话，保留开始请求键", async () => {
+  sessionStorage.setItem("interview-start:7", "待确认");
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(jsonResponse([{ id: 10, task_id: 7, version: 2, status: "awaiting_answer", question_count: 2 }]))
+    .mockResolvedValueOnce(jsonResponse(sessionFixture())));
+  render(<InterviewWorkspace taskId={7} reportReady onChanged={vi.fn()} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("会话与当前任务不符");
+  expect(sessionStorage.getItem("interview-start:7")).toBe("待确认");
+  expect(screen.queryByLabelText("当前回答")).toBeNull();
+});
 
 test("刷新恢复已有题号和历史，不创建付费面试", async () => {
   const session = sessionFixture();

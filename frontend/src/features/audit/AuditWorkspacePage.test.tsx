@@ -24,6 +24,23 @@ const missingResults: Pick<TaskSnapshot, "assessments" | "gates">[] = [
 const auditResponse = { status: "awaiting_review", claim_id: 1, events: [] };
 const assessmentResponse = { assessment: snapshot.assessments["1"], gate: snapshot.gates["1"], evidence: [] };
 
+test("刷新后只读核对历史引用，排除与当前判定不符的回执并允许重试", async () => {
+  const item = { id: 11, text: "已保存引用原文", locator: "全文", relative_path: "src/app.py" };
+  const fetcher = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify([{ ...item, id: 12 }])))
+    .mockResolvedValueOnce(new Response(JSON.stringify([item])));
+  vi.stubGlobal("fetch", fetcher);
+  render(<AuditWorkspacePage snapshot={{ ...snapshot, assessments: { "1": { ...snapshot.assessments["1"], links: [11] } } }} onChanged={vi.fn()} />);
+  const button = screen.getByRole("button", { name: "查看已引用原文（不调用模型）" });
+  expect(fetcher).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  expect(await screen.findByRole("alert")).toHaveTextContent("引用读取失败");
+  expect(screen.queryByText(item.text)).toBeNull();
+  fireEvent.click(button);
+  fireEvent.click(await screen.findByText("[E11] src/app.py · 全文 · 已引用"));
+  expect(screen.getByText(item.text)).toBeVisible();
+  expect(fetcher.mock.calls).toEqual(Array(2).fill(["/api/tasks/7/claims/1/evidence?cited_only=true"]));
+});
+
 test.each(missingResults)("判定或门禁缺失时风险显示待评估而非低风险 %#", (missingResult) => {
   render(<AuditWorkspacePage snapshot={{ ...snapshot, ...missingResult }} onChanged={vi.fn()} />);
 
@@ -231,4 +248,28 @@ test("报告生成后未判定的已接受主张不能再运行判定", () => {
     audit: { status: "completed", claim_id: null, events: [], recoverable: false } };
   render(<AuditWorkspacePage snapshot={reviewed} onChanged={vi.fn()} />);
   expect(screen.queryByRole("button", { name: "运行候选证据判定" })).not.toBeInTheDocument();
+  expect(screen.getByText(/生成报告时未判定/)).toBeVisible();
+});
+
+test("筛选隐藏当前主张时不显示其操作，审核队列推进后选中下一条", () => {
+  const other = { ...snapshot.claims[0], id: 2, text: "实现缓存" };
+  const state = { ...snapshot, claims: [...snapshot.claims, other] };
+  const view = render(<AuditWorkspacePage snapshot={state} onChanged={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText("搜索主张"), { target: { value: "缓存" } });
+  expect(screen.queryByRole("button", { name: "接受主张" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "返回当前待审核主张" }));
+  expect(screen.getByRole("button", { name: "接受主张" })).toBeEnabled();
+  view.rerender(<AuditWorkspacePage snapshot={{ ...state, audit: { ...state.audit, claim_id: 2 } }} onChanged={vi.fn()} />);
+  expect(screen.getByRole("row", { name: /实现缓存/ })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("button", { name: "接受主张" })).toBeEnabled();
+});
+
+test("模型明确拒绝判定时展示后端原因，保留手动重试入口", async () => {
+  const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: "模型服务限流或额度不足" }), { status: 503 }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<AuditWorkspacePage snapshot={snapshot} onChanged={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "重新判定当前主张" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("模型服务限流或额度不足");
+  expect(screen.getByRole("button", { name: "重新判定当前主张" })).toBeEnabled();
+  expect(fetcher).toHaveBeenCalledOnce();
 });

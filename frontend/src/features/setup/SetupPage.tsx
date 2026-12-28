@@ -22,12 +22,12 @@ const initialForm: SetupForm = {
   api_key: "",
 };
 
-async function readResponse(response: Response): Promise<ModelConfigStatus> {
-  const body = (await response.json()) as ModelConfigStatus | { detail?: string };
-  if (!response.ok) {
-    throw new Error("detail" in body ? body.detail || "配置请求失败，请稍后重试" : "配置请求失败，请稍后重试");
-  }
-  return body as ModelConfigStatus;
+export function readStatus(body: unknown): ModelConfigStatus {
+  const value = body as ModelConfigStatus | null;
+  if (value?.configured === false && value.base_url === null && value.model_name === null) return value;
+  if (value?.configured === true && typeof value.base_url === "string" && value.base_url.trim()
+    && typeof value.model_name === "string" && value.model_name.trim()) return value;
+  throw new Error("未能确认模型配置，请刷新后核对当前状态。");
 }
 
 export function SetupPage({ onConfigured }: SetupPageProps) {
@@ -39,38 +39,33 @@ export function SetupPage({ onConfigured }: SetupPageProps) {
     setForm((current) => ({ ...current, [field]: value }));
   };
 
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const request = async (save: boolean) => {
+    if (isSubmitting) return;
     setIsSubmitting(true);
     setMessage(null);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 60000);
     try {
-      const response = await fetch("/api/setup", {
+      const response = await fetch(save ? "/api/setup" : "/api/setup/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(form),
+        signal: controller.signal,
       });
-      onConfigured(await readResponse(response));
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "配置请求失败，请稍后重试");
+      const body = await response.json();
+      if (!response.ok && response.status < 500) {
+        setMessage(typeof body?.detail === "string" && !body.detail.includes(form.api_key.trim())
+          ? body.detail : "配置请求未通过，请检查地址、模型和密钥。");
+        return;
+      }
+      const status = readStatus(body);
+      if (!response.ok || !status.configured) throw new Error();
+      if (save) onConfigured(status);
+      else setMessage("连接测试通过。保存后即可进入工作台。");
+    } catch {
+      setMessage(save ? "未确认保存结果，请刷新页面核对当前配置，避免重复请求。" : "连接测试未完成，请检查工作台服务和网络后重试。");
     } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const testConnection = async () => {
-    setIsSubmitting(true);
-    setMessage(null);
-    try {
-      const response = await fetch("/api/setup/test", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
-      });
-      await readResponse(response);
-      setMessage("连接测试通过。保存后即可进入工作台。");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "连接测试失败，请稍后重试");
-    } finally {
+      window.clearTimeout(timer);
       setIsSubmitting(false);
     }
   };
@@ -79,12 +74,13 @@ export function SetupPage({ onConfigured }: SetupPageProps) {
     <main>
       <h1>初始化模型配置</h1>
       <p>请填写 OpenAI 兼容模型的信息。系统会先测试连接，保存时会再次验证。</p>
-      <form onSubmit={submit}>
+      <form onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void request(true); }}>
         <p>
           <label htmlFor="base-url">Base URL</label>
           <input
             id="base-url"
             name="base_url"
+            disabled={isSubmitting}
             type="url"
             value={form.base_url}
             onChange={(event) => updateField("base_url", event.target.value)}
@@ -97,6 +93,7 @@ export function SetupPage({ onConfigured }: SetupPageProps) {
           <input
             id="model-name"
             name="model_name"
+            disabled={isSubmitting}
             value={form.model_name}
             onChange={(event) => updateField("model_name", event.target.value)}
             placeholder="例如：gpt-4.1-mini"
@@ -108,6 +105,7 @@ export function SetupPage({ onConfigured }: SetupPageProps) {
           <input
             id="api-key"
             name="api_key"
+            disabled={isSubmitting}
             type="password"
             value={form.api_key}
             onChange={(event) => updateField("api_key", event.target.value)}
@@ -115,7 +113,7 @@ export function SetupPage({ onConfigured }: SetupPageProps) {
             required
           />
         </p>
-        <button type="button" onClick={testConnection} disabled={isSubmitting}>
+        <button type="button" onClick={() => void request(false)} disabled={isSubmitting}>
           测试连接
         </button>{" "}
         <button type="submit" disabled={isSubmitting}>

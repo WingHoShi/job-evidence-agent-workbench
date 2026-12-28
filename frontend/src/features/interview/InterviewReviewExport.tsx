@@ -1,28 +1,19 @@
 import { useState } from "react";
 import type { InterviewReview } from "./interviewApi";
 import { reviewMarkdown } from "./reviewMarkdown";
+import { downloadMarkdown } from "../../markdown";
 
 export function InterviewReviewExport({ review, onRestart }: { review: InterviewReview; onRestart?: () => void }) {
   const [open, setOpen] = useState(false);
   const [includeOriginals, setIncludeOriginals] = useState(false);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const download = () => {
-    let url: string | undefined;
-    const anchor = document.createElement("a");
     try {
       const now = new Date().toISOString();
-      const documentText = reviewMarkdown(review, includeOriginals, now);
-      url = URL.createObjectURL(new Blob([documentText], { type: "text/markdown;charset=utf-8" }));
-      anchor.href = url;
-      anchor.download = `interview-review-${now.replace(/[:.]/g, "-")}.md`;
-      anchor.hidden = true; document.body.appendChild(anchor); anchor.click();
+      downloadMarkdown(reviewMarkdown(review, includeOriginals, now), `interview-review-${now.replace(/[:.]/g, "-")}.md`);
       setMessage({ text: "已发起下载，请在浏览器下载列表中确认文件。", error: false });
     } catch {
       setMessage({ text: "未能发起下载，请检查浏览器下载权限后重试；原复盘未改变。", error: true });
-    } finally {
-      anchor.remove();
-      // Let the browser start reading the object URL before releasing it.
-      if (url) { const created = url; const revoke = URL.revokeObjectURL.bind(URL); window.setTimeout(() => revoke(created), 1000); }
     }
   };
   return <div className="interview-export">

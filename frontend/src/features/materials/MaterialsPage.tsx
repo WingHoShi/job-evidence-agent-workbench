@@ -18,9 +18,9 @@ export function filterUploads(files: File[]) {
   for (const file of files) {
     const path = (file.webkitRelativePath || file.name).replaceAll("\\", "/");
     const parts = path.split("/"); const name = parts[parts.length - 1];
-    const extension = name.includes(".") ? name.slice(name.lastIndexOf(".")).toLowerCase() : "";
+    const extension = name.lastIndexOf(".") > 0 ? name.slice(name.lastIndexOf(".")).toLowerCase() : "";
     let reason = "";
-    if (parts.some((part) => !part || part === "." || part === ".." || part.includes(":") || blockedDirectories.has(part.toLowerCase())) || name.toLowerCase() === ".env" || name.toLowerCase().startsWith(".env.") || (name !== "Dockerfile" && !allowedExtensions.has(extension))) reason = "路径或文件类型不允许";
+    if (/[\x00-\x1f:]/.test(path) || parts.some((part) => !part || part === "." || part === ".." || blockedDirectories.has(part.toLowerCase())) || name.toLowerCase().startsWith(".env.") || (name !== "Dockerfile" && !allowedExtensions.has(extension))) reason = "路径或文件类型不允许";
     else if (file.size > 2 * 1024 * 1024) reason = "超过 2 MB";
     else if (allowed.length >= 200) reason = "超过 200 个文件";
     if (reason) skipped.push(`${path}：${reason}`); else allowed.push(file);
@@ -39,18 +39,20 @@ export function MaterialsPage({ taskId, sources, onChanged, claimCount = 0, onRe
   const [busy, setBusy] = useState<string | null>(null);
   const locked = useRef(false);
   const [result, setResult] = useState<ImportResult | null>(null);
+  const [skipLimit, setSkipLimit] = useState(100);
   const [uncertain, setUncertain] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [refreshSubject, setRefreshSubject] = useState("材料已保存");
   const refreshLock = useRef(false);
+  const blocked = Boolean(busy) || refreshing || uncertain || refreshFailed || needsClaimRefresh;
   const [generated, setGenerated] = useState<{ taskId: number; count: number } | null>(null);
   const existingCount = claimCount || (generated?.taskId === taskId ? generated.count : 0);
   const hasResume = sources.some((source) => source.kind === "resume");
   const begin = (description: string, subject = "材料已保存") => {
-    if (locked.current || refreshLock.current) return false;
+    if (locked.current || refreshLock.current || blocked) return false;
     locked.current = true; setBusy(description); setMessage(null); setIsError(false);
-    setResult(null); setUncertain(false); setRefreshFailed(false);
+    setResult(null); setSkipLimit(100);
     setRefreshSubject(subject);
     return true;
   };
@@ -66,7 +68,13 @@ export function MaterialsPage({ taskId, sources, onChanged, claimCount = 0, onRe
   const refreshMaterials = async () => {
     if (refreshLock.current) return;
     refreshLock.current = true; setRefreshing(true); setRefreshFailed(false);
-    try { await onChanged(); }
+    try {
+      await onChanged();
+      if (uncertain) {
+        setUncertain(false); setIsError(false);
+        setMessage("列表已刷新，请核对已保存的内容，再决定是否重新提交。");
+      }
+    }
     catch { setRefreshFailed(true); }
     finally { refreshLock.current = false; setRefreshing(false); }
   };
@@ -92,11 +100,11 @@ export function MaterialsPage({ taskId, sources, onChanged, claimCount = 0, onRe
         setIsError(true); setMessage(typeof body?.detail === "string" ? body.detail : "文件导入请求未通过，请检查材料和服务状态。");
         return;
       }
-      if (!isImportResult(body)) { unknownImport(); return; }
+      if (!isImportResult(body) || body.imported_count + body.skipped_paths.length !== allowed.length) { unknownImport(); return; }
       body.skipped_paths = [...skipped, ...body.skipped_paths];
       setResult(body); setIsError(body.errors.length > 0);
       setMessage(`已导入 ${body.imported_count} 个文件${body.skipped_paths.length ? `，已跳过 ${body.skipped_paths.length} 个文件` : ""}${body.errors.length ? `；有 ${body.errors.length} 条错误信息` : ""}`);
-      await refreshMaterials();
+      if (body.imported_count > 0) await refreshMaterials();
     } catch { unknownImport(); }
     finally { input.value = ""; finish(); }
   };
@@ -161,7 +169,7 @@ export function MaterialsPage({ taskId, sources, onChanged, claimCount = 0, onRe
         <article className="panel material-import">
           <h2>导入材料</h2>
           <p className="muted-copy">先选材料类型，再选择一种导入方式。</p>
-          <fieldset className="material-import-controls" disabled={Boolean(busy) || refreshing}>
+          <fieldset className="material-import-controls" disabled={blocked}>
           <label>材料类型<select value={kind} onChange={(event) => setKind(event.target.value)}><option value="resume">简历</option><option value="job_description">岗位描述</option><option value="project">项目材料</option></select></label>
           <div className="import-modes" role="group" aria-label="导入方式">
             <button type="button" aria-pressed={importMode === "files"} onClick={() => setImportMode("files")}>上传文件</button>
@@ -189,7 +197,8 @@ export function MaterialsPage({ taskId, sources, onChanged, claimCount = 0, onRe
           {message ? <p className={`material-feedback${result?.errors.length ? " is-warning" : isError ? " is-error" : ""}`} role={isError ? "alert" : "status"}>{message}</p> : null}
           {result && (result.skipped_paths.length > 0 || result.errors.length > 0) ? <details className="material-import-details"><summary>查看跳过与错误明细</summary>
             {result.errors.length ? <p>解析失败的文件也计入跳过数量，错误条数不能与跳过数量相加。</p> : null}
-            {result.skipped_paths.length ? <><h3>已跳过 · {result.skipped_paths.length}</h3><ul>{result.skipped_paths.map((path, index) => <li key={index}>{path}</li>)}</ul></> : null}
+            {result.skipped_paths.length ? <><h3>已跳过 · {result.skipped_paths.length}</h3><ul>{result.skipped_paths.slice(0, skipLimit).map((path, index) => <li key={index}>{path}</li>)}</ul>
+              {skipLimit < result.skipped_paths.length ? <button className="material-text-button" type="button" onClick={() => setSkipLimit(limit => limit + 100)}>继续显示跳过明细（还有 {result.skipped_paths.length - skipLimit} 条）</button> : null}</> : null}
             {result.errors.length ? <><h3>错误信息 · {result.errors.length}</h3><ul>{result.errors.map((error, index) => <li key={index}>{error}</li>)}</ul></> : null}
           </details> : null}
           {refreshFailed ? <p className="material-feedback is-error" role="alert">{uncertain ? "材料列表刷新失败，本次操作结果仍未确认。" : `${needsClaimRefresh ? "主张已提取" : refreshSubject}，但列表刷新失败，请先刷新列表，不要重复提交。`}</p> : null}
@@ -200,7 +209,7 @@ export function MaterialsPage({ taskId, sources, onChanged, claimCount = 0, onRe
       </section>
       <section className="panel material-next-action">
         <div><p className="eyebrow">下一步</p><h2>{existingCount ? "能力主张已就绪" : "提取能力主张"}</h2><p className="muted-copy">{existingCount ? `已有 ${existingCount} 条能力主张，可继续审核；不会重复提取或覆盖已有结果。` : hasResume ? "仅从简历提取既有主张，项目材料用于核验，不会新增经历。" : "请先导入简历，再提取能力主张；项目材料只用于核验。"}</p>{existingCount ? <p className="muted-copy">如果简历已修改并需要重新分析，请新建任务；原任务和记录会保留。</p> : null}</div>
-        {existingCount ? <button className="primary-button" type="button" onClick={onReview} disabled={!onReview || Boolean(busy) || refreshing || refreshFailed || needsClaimRefresh}>继续审核</button> : <button className="primary-button" type="button" onClick={generateClaims} disabled={!hasResume || Boolean(busy) || refreshing}>提取能力主张</button>}
+        {existingCount ? <button className="primary-button" type="button" onClick={onReview} disabled={!onReview || blocked}>继续审核</button> : <button className="primary-button" type="button" onClick={generateClaims} disabled={!hasResume || blocked}>提取能力主张</button>}
       </section>
     </section>
   );

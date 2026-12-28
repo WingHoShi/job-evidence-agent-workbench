@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { emptyReportState, isReport, type Report, type ReportViewState } from "./reportTypes";
 import { reportMarkdown } from "./reportMarkdown";
+import { downloadMarkdown } from "../../markdown";
 let nextRequestId = 0;
 
 export function ReportWorkspacePage({ taskId, auditStatus, onGenerated, state, onStateChange }: { taskId: number; auditStatus: string; onGenerated: () => void | Promise<void>; state?: ReportViewState; onStateChange?: (value: ReportViewState, expectedId: number) => void }) {
@@ -15,20 +16,11 @@ export function ReportWorkspacePage({ taskId, auditStatus, onGenerated, state, o
   const download = () => {
     const displayed = current.current.report;
     if (!displayed) return;
-    let url: string | undefined;
-    let anchor: HTMLAnchorElement | undefined;
     try {
-      url = URL.createObjectURL(new Blob([reportMarkdown(displayed)], { type: "text/markdown;charset=utf-8" }));
-      anchor = document.createElement("a");
-      anchor.href = url; anchor.download = `report-${displayed.task_id}.md`;
-      anchor.hidden = true; document.body.appendChild(anchor); anchor.click();
+      downloadMarkdown(reportMarkdown(displayed), `report-${displayed.task_id}.md`);
       setDownloadMessage({ report: displayed, text: "已发起下载，内容为当前显示版本；请在浏览器下载列表中确认文件，分享前检查敏感信息。", error: false });
     } catch {
       setDownloadMessage({ report: displayed, text: "未能发起下载，请检查浏览器下载权限后重试；当前报告未改变。", error: true });
-    } finally {
-      anchor?.remove();
-      // Let the browser start reading the object URL before releasing it.
-      if (url) { const created = url; const revoke = URL.revokeObjectURL.bind(URL); window.setTimeout(() => revoke(created), 1000); }
     }
   };
   const publish = (next: ReportViewState, expectedId: number) => {
