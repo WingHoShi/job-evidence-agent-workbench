@@ -1,6 +1,6 @@
 <div align="center">
 
-![Career Studio](docs/media/banner.png)
+# Career Studio
 
 **Check résumé claims against project files and practice answering follow-up questions.**
 
@@ -15,11 +15,11 @@
 
 ## Walkthrough
 
-![Review the claimed speedup from 5 seconds to 1, inspect the endpoint code and note which benchmark results are missing.](docs/media/demo.gif)
+Does the code prove that response time dropped from 5 seconds to 1? Inspect the endpoint, flag the missing benchmarks and practice answering an interview follow-up.
 
-[Watch MP4 · 16 s](docs/media/demo.mp4) · Recorded with the Chinese UI, sample data and mocked API responses.
+[![Watch the 32-second Career Studio demo](docs/media/intro.webp)](docs/media/intro.mp4?raw=true)
 
-Review the claimed speedup from 5 seconds to 1, inspect the endpoint code and note which benchmark results are missing.
+[Watch the demo · 32 s · 1080p](docs/media/intro.mp4?raw=true) · Chinese UI and captions, sample data and simulated API responses.
 
 ## Example
 

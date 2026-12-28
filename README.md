@@ -1,6 +1,6 @@
 <div align="center">
 
-![Career Studio](docs/media/banner.png)
+# Career Studio
 
 **用项目材料核对简历，再围绕有依据的经历练习面试。**
 
@@ -15,11 +15,11 @@
 
 ## 动态演示
 
-![核对响应时间从 5 秒降至 1 秒的说法，展开接口代码，填写待补充的压测信息。](docs/media/demo.gif)
+响应时间从 5 秒降到 1 秒，接口代码能证明吗？核对证据，标出缺少的压测记录，再练习面试追问。
 
-[查看 MP4 · 16 秒](docs/media/demo.mp4) · 演示使用实际前端、示例数据和模拟接口。
+[![观看 Career Studio 产品演示，时长 32 秒](docs/media/intro.webp)](docs/media/intro.mp4?raw=true)
 
-核对响应时间从 5 秒降至 1 秒的说法，展开接口代码，填写待补充的压测信息。
+[观看演示 · 32 秒 · 1080p](docs/media/intro.mp4?raw=true)　·　使用实际前端、示例数据和模拟接口。
 
 ## 核验示例
 
