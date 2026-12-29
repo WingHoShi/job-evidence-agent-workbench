@@ -5,10 +5,11 @@ from io import BytesIO
 from pypdf import PdfReader
 
 from job_evidence_agent.models import EvidenceChunk
+from job_evidence_agent.parsers import DocumentError
 from job_evidence_agent.parsers.text import detect_language
 
 
-class PdfExtractionError(ValueError):
+class PdfExtractionError(DocumentError):
     """PDF 不含可用文本时的受控错误。"""
 
 

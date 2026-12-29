@@ -1,4 +1,6 @@
 # No real Docker commands, browser, model requests or services are used.
+param([string]$PythonPath)
+
 $ErrorActionPreference = 'Stop'
 $launcher = Join-Path $PSScriptRoot '../start-workbench.ps1'
 if (-not (Test-Path -LiteralPath $launcher)) { throw 'Missing portable workbench launcher' }
@@ -160,7 +162,7 @@ try {
 
 # Execute the real generated Python probe against real disposable SQLite DBs.
 # This catches quoting bugs and accidental writes that a Docker fake cannot see.
-$python = Join-Path $PSScriptRoot '../../.venv/Scripts/python.exe'
+$python = if ($PythonPath) { $PythonPath } else { Join-Path $PSScriptRoot '../../.venv/Scripts/python.exe' }
 if (-not (Test-Path -LiteralPath $python)) { throw 'Install backend development dependencies in .venv before running startup tests.' }
 $fixtureCode = @'
 import sqlite3, sys

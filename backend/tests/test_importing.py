@@ -1,10 +1,28 @@
 from io import BytesIO
 from pathlib import Path
+import subprocess
+from unittest.mock import patch
 
 from docx import Document
 
 from job_evidence_agent.database import SQLiteRepository
 from job_evidence_agent.importing import ImportUpload, allowed_file, import_sources
+
+
+def test_document_timeout_and_crash_are_isolated_from_batch_and_error_output(tmp_path):
+    repo = SQLiteRepository(tmp_path / "test.db")
+    task = repo.create_task("隔离解析")
+    with patch("job_evidence_agent.parsers.document.subprocess.run", side_effect=[
+        subprocess.TimeoutExpired("private", 10), subprocess.CalledProcessError(1, "private"),
+    ]) as run:
+        result = import_sources(repository=repo, task_id=task.id, kind="project", uploads=[
+            ImportUpload("first.pdf", b"one"), ImportUpload("second.docx", b"two"),
+            ImportUpload("last.txt", b"ok"),
+        ])
+    assert run.call_args.kwargs["timeout"] == 10 and run.call_args.kwargs["check"]
+    assert result.skipped_paths == ["first.pdf", "second.docx"]
+    assert "10 秒" in result.errors[0] and "private" not in str(result.errors)
+    assert [item.label for item in repo.list_sources(task.id)] == ["last.txt"]
 
 
 def test_import_limits_reads_and_preserves_skipped_order(tmp_path, monkeypatch) -> None:

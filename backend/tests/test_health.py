@@ -10,6 +10,26 @@ def test_health_endpoint_returns_ok_status() -> None:
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_api_accepts_local_and_non_browser_clients_but_blocks_foreign_browser_requests(tmp_path):
+    origin = "http://127.0.0.1:8011"
+    client = TestClient(create_app(database_path=tmp_path / "test.db"), base_url=origin)
+    for headers in ({"Origin": "null"}, {"Origin": "http://127.0.0.1:8001"}, {"Sec-Fetch-Site": "cross-site"}):
+        assert client.post("/api/tasks", json={"name": "外部"}, headers=headers).status_code == 403
+        assert client.get("/api/tasks/1/report", headers=headers).status_code == 403
+    assert client.get("/api/tasks").json() == []
+    assert client.post("/api/tasks", json={"name": "本机"}, headers={"Origin": origin}).status_code == 201
+
+
+def test_default_app_respects_isolated_database_and_config(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("JOB_EVIDENCE_DATABASE_PATH", str(tmp_path / "test.sqlite3"))
+    client = TestClient(create_app())
+    assert client.get("/api/setup/status").json()["configured"] is False
+    assert (tmp_path / "test.sqlite3").is_file()
+    assert not (tmp_path / "data").exists()
 
 
 def test_app_serves_frontend_build_when_available(tmp_path) -> None:

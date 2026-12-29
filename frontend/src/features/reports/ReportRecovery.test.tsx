@@ -14,6 +14,7 @@ test("报告已取得但任务刷新失败时保留内容，重试只刷新任�
   const fetch = vi.fn(async () => json(reportFixture())); vi.stubGlobal("fetch", fetch);
   const onGenerated = vi.fn().mockRejectedValueOnce(new Error("snapshot failed")).mockResolvedValue(undefined);
   render(<ReportWorkspacePage taskId={7} auditStatus="completed" onGenerated={onGenerated} />);
+  expect(screen.getByRole("button", { name: "生成审计报告" })).toHaveAccessibleDescription(/无法撤销审核.*至少接受一条/);
   fireEvent.click(screen.getByRole("button", { name: "生成审计报告" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("报告已取得");
   expect(screen.getByRole("heading", { name: "主张 1 · 虚构接口实现" })).toBeInTheDocument();

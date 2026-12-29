@@ -40,6 +40,37 @@ def test_task_detail_exposes_recoverable_audit_state(tmp_path: Path) -> None:
     assert detail.json()["audit"]["events"]
 
 
+def test_task_detail_never_mixes_two_committed_audit_states(tmp_path, monkeypatch):
+    from contextlib import closing
+    from job_evidence_agent.workflows.audit import AuditWorkflow
+    from job_evidence_agent.workflows.checkpoints import SQLiteAuditCheckpointer
+
+    path = tmp_path / "workbench.sqlite3"
+    client = TestClient(create_app(database_path=path))
+    task, ids = _task_with_two_claims(client)
+    workflow = AuditWorkflow(path)
+    workflow.start(task)
+    url = f"/api/tasks/{task}"
+    before = client.get(url).json()
+    # WAL 允许第二个连接在读事务尚未结束时提交，无需线程或等待。
+    for database in (path, workflow.database_path):
+        with closing(sqlite3.connect(database)) as db:
+            db.execute("PRAGMA journal_mode=WAL")
+    load = SQLiteAuditCheckpointer.load
+
+    def interleaved(connection, task_id):
+        checkpoint = load(connection, task_id)
+        workflow.review(task_id, ids[0], "rejected")
+        return checkpoint
+
+    with monkeypatch.context() as patch:
+        patch.setattr(SQLiteAuditCheckpointer, "load", staticmethod(interleaved))
+        assert client.get(url).json() == before
+    after = client.get(url).json()
+    assert after["audit"]["claim_id"] == ids[1]
+    assert after["claims"][0]["status"] == "rejected"
+
+
 def test_supplement_keeps_the_same_claim_in_review(tmp_path: Path) -> None:
     client = TestClient(create_app(database_path=tmp_path / "workbench.sqlite3"))
     task_id, claim_ids = _task_with_two_claims(client)

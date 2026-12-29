@@ -18,7 +18,11 @@ def migrate(database_path: Path, backup_dir: Path) -> Path:
         raise ValueError("目标数据库不存在，拒绝创建空库")
     # 先只读核实原库；备份完成前不初始化或更改任何表。
     with closing(sqlite3.connect(database_path.as_uri() + "?mode=ro", uri=True)) as source:
-        if source.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='tasks'").fetchone() is None:
+        tables = {row[0] for row in source.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        claim_columns = {row[1] for row in source.execute("PRAGMA table_info(claims)")}
+        if not {"tasks", "sources", "evidence_chunks", "claims"} <= tables or not {
+            "task_id", "resume_locator", "capability_tags"
+        } <= claim_columns:
             raise ValueError("目标不是工作台业务数据库")
         backup_dir.mkdir(parents=True, exist_ok=True)
         timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")

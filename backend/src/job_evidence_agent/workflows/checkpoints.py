@@ -22,24 +22,26 @@ class SQLiteAuditCheckpointer:
             )
 
     @contextmanager
-    def transaction(self, database: Path):
+    def transaction(self, database: Path, *, write: bool = True):
         with closing(self._connect()) as db, db:
             db.execute("ATTACH DATABASE ? AS business", (str(database),))
-            db.execute("BEGIN IMMEDIATE")
+            db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             yield db
 
-    def load(self, task_id: int) -> tuple[list[int], int, str] | None:
-        with closing(self._connect()) as connection, connection:
-            row = connection.execute(
-                "SELECT claim_ids, position, status FROM audit_checkpoints WHERE task_id = ?", (task_id,)
-            ).fetchone()
+    @staticmethod
+    def load(connection: sqlite3.Connection, task_id: int) -> tuple[list[int], int, str] | None:
+        # WAL 在首次读取各库时才确定快照，第一条查询必须同时访问两库。
+        row = connection.execute(
+            """SELECT a.claim_ids, a.position, a.status FROM audit_checkpoints a
+               JOIN business.tasks t ON t.id = a.task_id WHERE a.task_id = ?""", (task_id,)
+        ).fetchone()
         if row is None:
             return None
         return [int(value) for value in row[0].split(",") if value], row[1], row[2]
 
-    def events(self, task_id: int) -> list[str]:
-        with closing(self._connect()) as connection, connection:
-            rows = connection.execute("SELECT event FROM audit_events WHERE task_id = ? ORDER BY id", (task_id,)).fetchall()
+    @staticmethod
+    def events(connection: sqlite3.Connection, task_id: int) -> list[str]:
+        rows = connection.execute("SELECT event FROM audit_events WHERE task_id = ? ORDER BY id", (task_id,)).fetchall()
         return [row[0] for row in rows]
 
     def _connect(self) -> sqlite3.Connection:

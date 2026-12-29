@@ -153,6 +153,19 @@ def test_redaction_preserves_https_and_hides_windows_paths():
     assert r"C:\Users" not in value and "[本机路径已隐藏]" in value
 
 
+def test_report_redacts_quoted_config_and_authorization_before_keyword_extraction(tmp_path):
+    repo = SQLiteRepository(tmp_path / "db.sqlite3")
+    task = repo.create_task("岗位")
+    source = repo.create_source(task_id=task.id, kind="job_description", label="岗位", relative_path="jd.txt")
+    text = '{"api_key": "hidden value"}\nAuthorization: Bearer private_token\nMODEL_API_KEY=fictional'
+    repo.create_chunk(source_id=source.id, text=text, locator="全文", language="en")
+    repo.create_claim(Claim(0, task.id, "使用 FastAPI", "简历", (), "confirmed"))
+    report = build_report(repo, task.id)
+    for secret in ("hidden", "value", "private_token", "fictional"):
+        assert secret not in repr(report) and secret not in report_to_markdown(report)
+    assert repo.list_chunks(source.id)[0].text == text
+
+
 def test_markdown_export_treats_html_and_image_syntax_as_material(tmp_path):
     repo = SQLiteRepository(tmp_path / "export.db")
     task = repo.create_task("导出")

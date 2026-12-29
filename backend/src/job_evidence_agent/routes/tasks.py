@@ -53,17 +53,21 @@ def create_tasks_router(
     def get_task(task_id: int) -> dict[str, object]:
         task = require_task(repository, task_id)
         workflow = audit_workflow or AuditWorkflow(repository.database_path)
-        audit = workflow.current(task.id)
-        claims = repository.list_claims(task.id)
-        assessments, gates = repository.task_decisions(task.id)
+        # 同一读事务内获取两库的状态，防止另一标签页审核时混用新旧快照。
+        with workflow.read_transaction() as db:
+            audit = workflow.snapshot(task.id, db)
+            claims = repository.list_claims(task.id, db)
+            assessments, gates = repository.task_decisions(task.id, db)
+            sources = repository.list_sources(task.id, db)
+            report_ready = repository.has_generated_report(task.id, db)
         return {
             **task_to_response(task),
-            "sources": [source_to_response(source) for source in repository.list_sources(task.id)],
+            "sources": [source_to_response(source) for source in sources],
             "claims": [claim_to_response(claim) for claim in claims],
             "assessments": {str(key): assessment_to_response(value) for key, value in assessments.items()},
             "gates": {str(key): gate_to_response(value) for key, value in gates.items()},
-            "report_ready": repository.has_generated_report(task.id),
-            "audit": {**audit, "events": workflow.events(task.id), "recoverable": audit["status"] == "awaiting_review"},
+            "report_ready": report_ready,
+            "audit": {**audit, "recoverable": audit["status"] == "awaiting_review"},
         }
 
     @router.get("/{task_id}/sources/{source_id}/chunks")
@@ -165,6 +169,7 @@ def create_tasks_router(
 
         if repository.has_generated_report(task_id):
             raise HTTPException(status_code=409, detail="任务已生成报告，不能修改判定")
+        expected = (claim.status, repository.get_assessment(claim.id))
         candidates = retrieve_evidence(repository, task_id, claim.text)
         config = config_store.get() if config_store else None
         if candidates and config is not None and hasattr(assessment_client, "assess_evidence"):
@@ -188,7 +193,7 @@ def create_tasks_router(
 
         gate = decide_gate(assessment.verdict)
         try:
-            repository.save_assessment(assessment, gate)
+            repository.save_assessment(assessment, gate, expected=expected)
         except ValueError as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
         return {

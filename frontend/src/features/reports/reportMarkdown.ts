@@ -1,15 +1,5 @@
-import { literal as codeBlock, prose as quote } from "../../markdown";
+import { literal, prose } from "../../markdown";
 import type { Report } from "./reportTypes";
-
-// Keep the backend export's common redactions, with a drive boundary so HTTPS URLs stay intact.
-function safeText(text: string): string {
-  return text.replace(/\b[A-Za-z]:[\\/][^\s）)]+/g, "[本机路径已隐藏]")
-    .replace(/\bsk-[A-Za-z0-9_-]{6,}\b/g, "[密钥已隐藏]")
-    .replace(/\b(api[_ -]?key|token|secret)\s*[:=]\s*\S+/gi, "$1=[敏感信息已隐藏]");
-}
-
-const prose = (text: string) => quote(safeText(text));
-const literal = (text: string) => codeBlock(safeText(text));
 
 export function reportMarkdown(report: Report): string {
   const lines = ["# 岗位匹配与证据审计报告", prose(`生成时间：${report.generated_at}`),

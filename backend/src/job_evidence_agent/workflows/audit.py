@@ -53,7 +53,14 @@ class AuditWorkflow:
             db.execute("INSERT INTO audit_events (task_id, event) VALUES (?, ?)", (task_id, "审核工作流已启动"))
 
     def current(self, task_id: int) -> dict[str, object]:
-        checkpoint = self.checkpointer.load(task_id)
+        with self.read_transaction() as db:
+            return self._current(db, task_id)
+
+    def read_transaction(self):
+        return self.checkpointer.transaction(self.business_path, write=False)
+
+    def _current(self, db, task_id: int) -> dict[str, object]:
+        checkpoint = self.checkpointer.load(db, task_id)
         if checkpoint is None:
             return {"status": "created", "claim_id": None}
         ids, position, status = checkpoint
@@ -84,5 +91,8 @@ class AuditWorkflow:
                        (state["position"], state["status"], task_id))
             db.execute("INSERT INTO audit_events (task_id, event) VALUES (?, ?)", (task_id, f"主张 {claim_id} 已{decision}"))
 
-    def events(self, task_id: int) -> list[str]:
-        return self.checkpointer.events(task_id)
+    def snapshot(self, task_id: int, db=None) -> dict[str, object]:
+        if db is None:
+            with self.read_transaction() as connection:
+                return self.snapshot(task_id, connection)
+        return {**self._current(db, task_id), "events": self.checkpointer.events(db, task_id)}

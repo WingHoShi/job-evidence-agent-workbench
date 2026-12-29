@@ -69,6 +69,7 @@ class OpenAICompatibleClient:
             "技术评价明确是模型分析，不能说已运行代码验证。"
             "输出预算有限：直接输出紧凑 JSON，不缩进、不重复题目、回答或证据原文，不展开教程。"
             "必须覆盖每个已回答 turn_id，不得用省略逐题复盘节省预算。"
+            "逐题复盘只能引用该回合 claim_id 对应的 evidence，缺少对应证据时 evidence_ids 用空数组。"
             "逐题 strengths/missing_details/technical_points/suggestions 各最多一项，每项最多60字；无依据用空数组。"
             "总体结论最多160字，各类总结最多两项、每项80字；next_steps 最多三项。"
             "同一缺口在整轮总结中合并，引用最多三个必要证据编号，不复制证据正文。")

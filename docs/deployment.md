@@ -66,7 +66,7 @@ Git 和构建上下文均应排除运行目录、缓存、浏览器配置和密�
 
 个人部署流水记录保留本机，不作为公共运行文档；公开入口为本文件与项目 README。没有另行选择许可证前，不自动添加许可证或改写第三方授权说明。
 
-个人 `Career Studio` 快捷方式、启动脚本与图标没有随公共仓库发布，也不是安装依赖。下载仓库的用户应使用本文的 Compose 或原生开发流程；不要寻找只在开发者电脑存在的入口。
+Windows 仓库入口为 [Start Workbench.cmd](../Start%20Workbench.cmd)，调用 [scripts/start-workbench.ps1](../scripts/start-workbench.ps1)。首次安装可按[首页说明](../README.md#下载与安装)构建并初始化。日常双击只启动已有容器，不会自动构建或迁移。个人快捷方式和图标不属于安装依赖。
 
 ## 日常维护与端口
 
@@ -95,7 +95,9 @@ npm --prefix frontend run build
 .\.venv\Scripts\uvicorn.exe job_evidence_agent.app:app --host 127.0.0.1 --port 8001
 ```
 
-后端提供已构建的 `frontend/dist`，页面和 `/api` 同源。当前 Vite 配置没有 API 代理，单独运行 `npm run dev` 不保证前后端联通。若 Docker 已占用 8001，不要再同时启动相同端口的开发服务。
+后端提供已构建的 `frontend/dist`，页面和 `/api` 同源。工作台拒绝带跨源浏览器标记的 API 请求，Vite 没有配置 API 代理。请从 Uvicorn 的地址打开页面。若 Docker 已占用 8001，不要再同时启动相同端口的开发服务。
+
+原生运行可用 `JOB_EVIDENCE_DATABASE_PATH` 和 `JOB_EVIDENCE_CONFIG_PATH` 分别指定业务库文件与模型配置文件。工作流库固定为业务库同目录的 `workflow.db`，隔离实例须使用不同目录。自定义业务库路径时，下面的迁移命令也要指定实际文件。原生 Windows 和 macOS 的文档解析有进程隔离与超时，Linux 容器另有限制进程地址空间的措施。
 
 首次启动建立业务库后，在服务终端按 Ctrl+C 停止，初始化面试表：
 
@@ -127,6 +129,7 @@ docker compose -p job-evidence-demo up -d --build
 .\.venv\Scripts\python.exe -m pytest backend/tests/test_acceptance_cases.py -q
 npm --prefix frontend run test
 npm --prefix frontend run build
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/tests/start-workbench.Tests.ps1
 ```
 
-以上模拟测试与构建不能替代真实模型和浏览器完整业务验收。真实调用先确认费用与资料范围，使用虚构材料；不把健康响应或测试通过描述成经历、能力或答案准确率的认证。
+pytest 在收集测试前临时隔离默认数据库和模型配置。Windows 启动脚本测试使用模拟 Docker 命令和临时 SQLite 数据库，可用 `-PythonPath` 指定已有 Python 解释器。以上模拟测试与构建不能替代真实模型和浏览器完整业务验收。真实调用先确认费用与资料范围，使用虚构材料。

@@ -4,17 +4,19 @@ from __future__ import annotations
 
 import json
 import os
-import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from urllib.parse import urlparse
+
+import httpx
 
 
 @dataclass(frozen=True)
 class ModelConfig:
     base_url: str
     model_name: str
-    api_key: str
+    api_key: str = field(repr=False)
 
     @classmethod
     def create(cls, *, base_url: str, model_name: str, api_key: str) -> "ModelConfig":
@@ -22,12 +24,14 @@ class ModelConfig:
         try:
             parsed_url = urlparse(normalized_base_url)
             port = parsed_url.port
-        except ValueError as error:
+            httpx.URL(f"{normalized_base_url}/chat/completions")
+        except (ValueError, httpx.InvalidURL) as error:
             raise ValueError("Base URL 的主机名或端口不合法") from error
         if (parsed_url.scheme not in {"http", "https"} or not parsed_url.hostname
-                or port == 0 or any(char.isspace() for char in normalized_base_url)):
+                or port == 0 or "\\" in normalized_base_url or "%" in parsed_url.netloc
+                or any(char.isspace() or not char.isprintable() for char in normalized_base_url)):
             raise ValueError("Base URL 必须是完整的 http 或 https 地址")
-        if parsed_url.username is not None or parsed_url.query or parsed_url.fragment:
+        if parsed_url.username is not None or "?" in normalized_base_url or "#" in normalized_base_url:
             raise ValueError("Base URL 不能包含账号、查询参数或片段")
         if not model_name.strip():
             raise ValueError("请填写模型名")
@@ -62,8 +66,8 @@ class ModelConfigStore:
         if not self.config_path.is_file():
             return None
 
-        values = self._read_values()
         try:
+            values = self._read_values()
             return ModelConfig.create(
                 base_url=values["MODEL_BASE_URL"],
                 model_name=values["MODEL_NAME"],
@@ -88,19 +92,15 @@ class ModelConfigStore:
                 "",
             )
         )
-        temporary_path = self.config_path.with_name(
-            f".{self.config_path.name}.{uuid.uuid4().hex}.tmp"
-        )
-        try:
-            temporary_path.write_text(content, encoding="utf-8")
-            os.replace(temporary_path, self.config_path)
-        finally:
-            if temporary_path.exists():
-                temporary_path.unlink()
+        # 同目录独占创建，POSIX 下仅文件所有者可读写，Windows 替换前先关闭。
+        with NamedTemporaryFile("w", encoding="utf-8", dir=self.config_path.parent, delete_on_close=False) as temporary:
+            temporary.write(content)
+            temporary.close()
+            os.replace(temporary.name, self.config_path)
 
     def _read_values(self) -> dict[str, str]:
         values: dict[str, str] = {}
-        for line in self.config_path.read_text(encoding="utf-8").splitlines():
+        for line in self.config_path.read_text(encoding="utf-8-sig").splitlines():
             if not line or line.lstrip().startswith("#") or "=" not in line:
                 continue
             key, raw_value = line.split("=", maxsplit=1)

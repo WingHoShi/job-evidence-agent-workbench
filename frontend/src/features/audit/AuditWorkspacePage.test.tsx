@@ -24,6 +24,17 @@ const missingResults: Pick<TaskSnapshot, "assessments" | "gates">[] = [
 const auditResponse = { status: "awaiting_review", claim_id: 1, events: [] };
 const assessmentResponse = { assessment: snapshot.assessments["1"], gate: snapshot.gates["1"], evidence: [] };
 
+test("同一主张的引用编号变化后，清除旧引用并允许只读核对新引用", async () => {
+  const state = (id: number) => ({ ...snapshot, assessments: { "1": { ...snapshot.assessments["1"], links: [id] } } });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify([{ id: 11, locator: "全文", text: "旧引用" }]))));
+  const view = render(<AuditWorkspacePage snapshot={state(11)} onChanged={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: /查看已引用原文/ }));
+  await screen.findByText("旧引用");
+  view.rerender(<AuditWorkspacePage snapshot={state(12)} onChanged={vi.fn()} />);
+  expect(screen.queryByText("旧引用")).toBeNull();
+  expect(screen.getByRole("button", { name: /查看已引用原文/ })).toBeEnabled();
+});
+
 test("刷新后只读核对历史引用，排除与当前判定不符的回执并允许重试", async () => {
   const item = { id: 11, text: "已保存引用原文", locator: "全文", relative_path: "src/app.py" };
   const fetcher = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify([{ ...item, id: 12 }])))
