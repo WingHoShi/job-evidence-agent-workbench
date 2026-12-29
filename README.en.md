@@ -31,12 +31,12 @@ It is intended for students and job seekers preparing project descriptions, chec
 
 | Module | Input and action | Output and boundaries |
 | --- | --- | --- |
-| Task workbench | Create a task and inspect materials, the review queue and stages | Organizes materials, review, report and interview; locked stages show why |
-| Materials | Import a résumé, job description, project directory or pasted text | Parses and previews text and supports material search; imported code is not executed |
-| Claim extraction | Extract claims from the résumé | Keeps the original text for review; project files do not add new résumé claims |
+| Task workbench | Create a task or switch by ID and inspect materials, the review queue and stages | Reloading restores the last task overview. The sidebar offers appearance and model settings |
+| Materials | Import a résumé, job description, project directory or pasted text | Search by name or relative path, filter by type and preview 10 stored passages at a time. Imported code is never executed |
+| Claim extraction | Select “提取能力主张” to extract claims using Chinese keywords and sentence boundaries | Runs locally on the résumé alone, without a model call. Statements outside the rules may be missed |
 | Evidence and review | Retrieve project materials and supplemental notes for a claim; inspect passages, rationale and support | The résumé and job description are not evidence of ability; evidence decisions and human acceptance or rejection are recorded separately |
-| Audit report | Generate after every claim has been reviewed | Retains evidence, risks, gaps and human decisions; exports Markdown. Job comparison is a keyword-based preliminary screen, not a match rate or hiring probability |
-| Text interview | Start after generating a report and accepting at least one claim | Five questions by default, one at a time; answers are saved before the next question is generated, which can be retried on failure |
+| Audit report | Generate locally after reviewing every claim, including rejected claims | Retains evidence, risks, gaps and human decisions. Export the displayed version as Markdown. Keyword screening gives no match rate or hiring probability |
+| Text interview | Start after generating a report and accepting at least one claim | Five questions by default, or 1–10 including follow-ups in advanced settings. Each answer is saved before the next question is generated |
 | Review | Generate a question-by-question review after ending the interview | Compare original answers, suggestions and citations; export Markdown without quoted passages by default |
 
 ## Verification example
@@ -67,7 +67,7 @@ git clone https://github.com/WingHoShi/job-evidence-agent-workbench.git
 cd job-evidence-agent-workbench
 ```
 
-You need Docker Desktop, or Docker Engine with Docker Compose, using Linux containers. The Windows launcher requires local Docker Desktop and Compose 2.24 or newer. The first build requires network access. On Windows, open PowerShell in the project root:
+This guide describes the current repository. A versioned ZIP excludes later changes. You need Docker Desktop, or Docker Engine with Docker Compose, using Linux containers. The Windows launcher requires local Docker Desktop and Compose 2.24 or newer. The first build requires network access. On Windows, open PowerShell in the project root:
 
 ```powershell
 & '.\Start Workbench.cmd' -Build -InitializeInterviews
@@ -109,11 +109,11 @@ On failure, leave the app stopped, keep the error output and backup, and investi
 1. **Download** and extract the ZIP above, or use `git clone`.
 2. **Start** Docker and the workbench, initializing the interview tables on first use. Other platforms can follow the expandable instructions above.
 3. **Open** <http://127.0.0.1:8001> and check that the workbench is reachable.
-4. **Configure a model** with an OpenAI-compatible chat endpoint, model name and personal API key. Testing the connection and saving settings make separate real requests; **both may incur charges**.
+4. **Configure a model** with a trusted OpenAI-compatible base URL such as `https://api.example.com/v1`, model name and personal API key. The workbench appends `/chat/completions`. Testing the connection and saving settings make separate real requests. **Both may incur charges.**
 5. **Create a task and import** the [sample résumé](examples/resume.md), [sample job description](examples/jd.md) and [health-service project directory](examples/projects/health-service/) under their respective material types. No real résumé or execution of sample code is needed.
-6. **Extract and review** résumé claims. Check original text, candidate evidence and gaps, then accept or reject each claim. After adding materials, you can reassess the current claim; the human decision does not change its evidence support.
-7. **Generate a report and start an interview**: review every claim first and accept at least one. The default is five questions per session, shown one at a time; an answer is saved before the next question is generated.
-8. **End and review** the session, checking suggestions against original answers, follow-ups and citations. Reports and reviews can be exported as Markdown.
+6. **Extract and review** résumé claims. Select “开始逐条审核” and check the original text, candidate evidence and gaps. Accepting an unassessed or risky claim requires confirmation. Human decisions leave evidence support unchanged.
+7. **Generate a report and start an interview** after reviewing every claim. **Generating the report locks assessments and prevents undoing decisions.** If you rejected all claims, you can still generate a report, but you cannot start an interview.
+8. **End and review** the session. Answers are limited to 2,000 characters each. After the last answer, select “结束面试并生成复盘”. Ending early marks the session as partial. With zero answers there is no review model call. Both reports and reviews can be exported locally as Markdown.
 
 Each task retains its first successfully extracted batch of claims. Create a new task after changing the résumé. See the [usage guide](docs/usage.md) for details.
 
@@ -154,9 +154,9 @@ Start Workbench.cmd             Windows launcher
 
 ## Privacy and scope
 
-- The workbench is for local, single-user use. **Reviews and interviews send relevant materials, job details and answers to the configured model provider.** Redact sensitive information before import and keep the service off the public internet.
+- The workbench is for local, single-user use and has no account authentication. **Reviews and interviews send relevant materials, job details and answers to the configured model provider.** Choose a trusted endpoint and prefer HTTPS for remote services. Redact sensitive information before import and keep the workbench off the public internet.
 - Protect `data/` and `runtime-config/`; the latter contains a plaintext API key in `model.env`. Databases, logs and exports may also contain personal information.
-- Review exports omit quoted source passages by default, but answers and source paths may contain private information. Check before sharing.
+- Reports include evidence excerpts. Interview reviews omit quoted passages by default. Opting in adds saved excerpts for cited sources. Exports mask some common credentials and absolute Windows paths. Check answers and source paths before sharing.
 - The tool cannot certify authorship, individual contribution or technical ability. It does not fetch GitHub repositories, execute imported code or submit applications.
 
 ## FAQ
@@ -164,21 +164,21 @@ Start Workbench.cmd             Windows launcher
 <details>
 <summary>What files are supported, and what if import is interrupted?</summary>
 
-Import Markdown, TXT, DOCX, text-based PDFs and common source files; scanned PDF OCR is not supported. Each batch is limited to 200 files, 2 MB per file and 10 MB of imported text. The importer skips `.env`, dependency directories and binaries, but cannot identify every secret. After interruption, refresh the materials list and check saved items and skip reasons before retrying.
+Import UTF-8 text (with or without a BOM), Markdown, selected source and configuration files, DOCX body paragraphs and text-based PDFs. There is no OCR. Each batch allows up to 200 files, 2 MiB per file and 10 MiB of stored body text. Documents that time out or fail to parse are skipped. The importer filters `.env` and some dependency directories but cannot identify every secret. After interruption, refresh the materials list and check saved items before retrying. See the [format list and limits](docs/usage.md#材料导入).
 
 </details>
 
 <details>
 <summary>How do I review an updated résumé or new evidence?</summary>
 
-Create a new task and extract again after changing the résumé: a task retains its first successful batch of claims. After adding material, reassess the current claim to replace its support and gate result without changing the human review state. Review decisions cannot currently be undone after a report has been generated.
+Create a new task after changing the résumé. Before generating the report you can add evidence and reassess the current pending claim. Undo a completed review first to reassess it. To inspect saved citations without a model call, select “查看已引用原文（不调用模型）”. Refreshing a report recalculates job coverage. Downloading Markdown exports the displayed version only.
 
 </details>
 
 <details>
 <summary>What if an interview is interrupted, the next question fails, or I cannot start?</summary>
 
-Reopen the original task to see submitted answers and saved reviews; unsubmitted drafts are not guaranteed to recover. If next-question generation fails, the submitted answer is already saved and generation can be retried. To start, check interview table initialization, report generation and acceptance of at least one claim.
+Use “切换任务” to reopen the task, then “模拟面试” to view history. Draft recovery is best effort within the current browser session. After a network interruption, use “刷新状态” first. This makes no model call. If the next question fails, the answer is already saved and retrying generation may incur another charge. Each task allows one unfinished new-format session. Check interview table initialization, report generation and acceptance of at least one claim.
 
 </details>
 

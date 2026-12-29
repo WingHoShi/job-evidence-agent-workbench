@@ -96,6 +96,20 @@ def review_input():
     return build_review_input(snapshot(), [TurnView(id=7, ordinal=1, question="接口怎么做？", kind="main", claim_id=1, followup_of_turn_id=None, answer="不清楚", evidence_ids=[4])])
 
 
+def test_turn_review_cannot_borrow_evidence_from_another_claim():
+    first = review_input().turns[0]
+    other = first.model_copy(update={"id": 8, "ordinal": 2, "claim_id": 2, "evidence_ids": []})
+    context = build_review_input(snapshot(), [first, other])
+    review = concise_review()
+    review["turn_reviews"].append(review["turn_reviews"][0] | {"turn_id": 8})
+    invalid = completion(review)
+    review["turn_reviews"][1]["evidence_ids"] = []
+    with patch("job_evidence_agent.model_client.httpx.post", side_effect=[invalid, completion(review)]) as post:
+        result = OpenAICompatibleClient().generate_interview_review(CONFIG, context)
+    assert post.call_count == 2
+    assert [item.evidence_ids for item in result.value.turn_reviews] == [[4], []]
+
+
 @pytest.mark.parametrize("repair", [False, True])
 def test_mixed_answers_and_limited_off_topic_information_survive_review_transport(repair):
     answers = ["这部分我不清楚。", "这个我也不会，希望先从基础概念开始。",

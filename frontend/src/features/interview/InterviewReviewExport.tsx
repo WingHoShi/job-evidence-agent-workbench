@@ -23,7 +23,7 @@ export function InterviewReviewExport({ review, onRestart }: { review: Interview
     </div>
     {open ? <section className="interview-export-options" aria-label="复盘导出选项">
       <div><h3>保存本轮复盘</h3><p>题目、原回答、逐题分析、全部学习建议及引用来源将整理为 Markdown，不会调用模型。</p>
-        <p className="interview-export-privacy">原回答与来源路径可能包含个人信息，分享前请自行检查；默认不附带引用原文。</p></div>
+        <p className="interview-export-privacy">导出会遮盖常见密钥和本机路径，默认不附带引用原文。原回答与来源路径可能包含个人信息，分享前请自行检查。</p></div>
       <label><input type="checkbox" checked={includeOriginals} onChange={(event) => setIncludeOriginals(event.target.checked)} />附带引用原文（可能包含敏感信息）</label>
       <div className="interview-export-footer"><span>仅导出本轮已保存内容，不修改原记录。</span><button className="interview-button" type="button" onClick={download}>确认下载 Markdown</button></div>
       {message ? <p role={message.error ? "alert" : "status"}>{message.text}</p> : null}

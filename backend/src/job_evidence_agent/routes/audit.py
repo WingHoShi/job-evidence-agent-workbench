@@ -19,10 +19,10 @@ def create_audit_router(repository: SQLiteRepository, workflow: AuditWorkflow) -
         if repository.get_task(task_id) is None:
             raise HTTPException(404, "任务不存在")
         workflow.start(task_id)
-        return {**workflow.current(task_id), "events": workflow.events(task_id)}
+        return workflow.snapshot(task_id)
     @router.get("/{task_id}/audit")
     def current(task_id: int):
-        return {**workflow.current(task_id), "events": workflow.events(task_id)}
+        return workflow.snapshot(task_id)
     @router.post("/{task_id}/audit/review")
     def review(task_id: int, request: ReviewRequest):
         state = workflow.current(task_id)
@@ -38,12 +38,12 @@ def create_audit_router(repository: SQLiteRepository, workflow: AuditWorkflow) -
             result = import_sources(repository=repository, task_id=task_id, kind="supplement", uploads=[ImportUpload(f"supplement/{claim_id}.txt", request.supplemental_text.encode())])
             if result.imported_count != 1:
                 raise HTTPException(422, "补充证据未保存，请检查内容和大小")
-            return {**workflow.current(task_id), "events": workflow.events(task_id), "message": "补充证据已接收，请继续审核当前主张"}
+            return {**workflow.snapshot(task_id), "message": "补充证据已接收，请继续审核当前主张"}
         try:
             workflow.review(task_id, claim_id, request.decision, request.risk_acknowledged)
         except ValueError as error:
             raise HTTPException(409, str(error)) from error
-        return {**workflow.current(task_id), "events": workflow.events(task_id)}
+        return workflow.snapshot(task_id)
 
     @router.post("/{task_id}/claims/{claim_id}/undo-review")
     def undo_review(task_id: int, claim_id: int):
@@ -53,5 +53,5 @@ def create_audit_router(repository: SQLiteRepository, workflow: AuditWorkflow) -
             raise HTTPException(404, str(error)) from error
         except ValueError as error:
             raise HTTPException(409, str(error)) from error
-        return {**workflow.current(task_id), "events": workflow.events(task_id)}
+        return workflow.snapshot(task_id)
     return router

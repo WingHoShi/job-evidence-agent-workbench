@@ -1,8 +1,11 @@
 from io import BytesIO
+from unittest.mock import patch
 
+import pytest
 from docx import Document
 from pypdf import PdfWriter
 
+from job_evidence_agent.importing import parse_content
 from job_evidence_agent.parsers.docx import parse_docx
 from job_evidence_agent.parsers.markdown import parse_markdown
 from job_evidence_agent.parsers.pdf import PdfExtractionError, parse_pdf
@@ -43,18 +46,34 @@ def test_pdf_with_no_extractable_text_returns_controlled_error() -> None:
     output = BytesIO()
     writer.write(output)
 
-    try:
+    with pytest.raises(PdfExtractionError, match="该 PDF 没有可提取的文本，请改用可复制文本 PDF 或粘贴内容"):
         parse_pdf(output.getvalue())
-    except PdfExtractionError as error:
-        assert str(error) == "该 PDF 没有可提取的文本，请改用可复制文本 PDF 或粘贴内容"
-    else:
-        raise AssertionError("不可提取文本的 PDF 应被拒绝")
+    with pytest.raises(ValueError, match="没有可提取的文本"):
+        parse_content("scan.pdf", output.getvalue())
 
 
 def test_copyable_text_pdf_generates_page_locator() -> None:
     chunks = parse_pdf(make_text_pdf("Hello PDF"))
 
     assert [(chunk.text, chunk.locator) for chunk in chunks] == [("Hello PDF", "第 1 页")]
+    assert parse_content("resume.PDF", make_text_pdf("Hello PDF")) == chunks
+
+
+@pytest.mark.parametrize("existing", [-1, 128 * 1024 * 1024])
+def test_linux_document_worker_caps_memory_before_reading_without_raising_existing_limit(existing):
+    from unittest.mock import Mock
+    from job_evidence_agent.parsers import document
+
+    resource = Mock(RLIMIT_AS=9, RLIM_INFINITY=-1)
+    resource.getrlimit.return_value = (existing, existing)
+    with patch.dict("sys.modules", resource=resource), patch.object(document, "sys", platform="linux", argv=["worker", ".pdf"]) as system:
+        system.stdin.buffer.read.side_effect = EOFError
+        with pytest.raises(EOFError):
+            document._run()
+    if existing == -1:
+        resource.setrlimit.assert_called_once_with(9, (384 * 1024 * 1024,) * 2)
+    else:
+        resource.setrlimit.assert_not_called()
 
 
 def make_text_pdf(text: str) -> bytes:
@@ -85,8 +104,6 @@ def make_text_pdf(text: str) -> bytes:
 
 def test_high_compression_docx_is_rejected_before_parser():
     import zipfile
-    import pytest
-    from unittest.mock import patch
     output = BytesIO()
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("word/document.xml", b"x" * (10 * 1024 * 1024 + 1))

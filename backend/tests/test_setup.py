@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 from unittest.mock import patch
 
 import httpx
@@ -31,6 +32,40 @@ def test_invalid_config_is_rejected_before_network_and_bad_saved_types_are_ignor
     for url, key in [("https://:443", "x"), ("https://a:bad", "x"), ("https://[", "x"), ("https://example.com", "中文")]:
         with pytest.raises(ValueError):
             ModelConfig.create(base_url=url, model_name="test", api_key=key)
+
+
+@pytest.mark.parametrize("url", [
+    "https://example.org/v1?", "https://example.org/#", "http://example.org:a",
+    "https://example.org\\path", "https://exa%20mple.org", "http://example.org/\x00",
+    "https://user:pass@example.org/v1", "http://[::1]:70000",
+])
+def test_ambiguous_model_address_is_rejected_before_connection(url, tmp_path):
+    client = TestClient(create_app(config_path=tmp_path / "model.env"))
+    with patch("job_evidence_agent.model_client.httpx.post") as post:
+        result = client.post("/api/setup/test", json={"base_url": url, "model_name": "test", "api_key": "private-key"})
+    assert result.status_code == 422 and "private-key" not in result.text
+    post.assert_not_called()
+
+
+def test_config_loading_handles_bom_corrupt_bytes_and_private_key(tmp_path):
+    path = tmp_path / "model.env"
+    store = ModelConfigStore(path)
+    config = ModelConfig.create(base_url="http://[::1]:8080/v1/", model_name="test", api_key="private-key")
+    assert "private-key" not in repr(config)
+    store.save(config)
+    if os.name == "posix":
+        assert path.stat().st_mode & 0o077 == 0
+    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+    assert store.get() == config
+    path.write_bytes(b"\xff")
+    assert store.get() is None
+
+
+def test_validation_error_never_echoes_incomplete_setup_input(tmp_path):
+    client = TestClient(create_app(config_path=tmp_path / "model.env"))
+    result = client.post("/api/setup", json={"api_key": "private-key"})
+    assert result.status_code == 422 and "private-key" not in result.text
+    assert result.json()["detail"][0]["loc"] == ["body", "base_url"]
 
 
 class FailingModelClient:

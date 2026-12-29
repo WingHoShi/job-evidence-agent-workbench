@@ -40,14 +40,38 @@ async function request<T>(url: string, payload?: unknown, signal?: AbortSignal):
   return body as T;
 }
 
+const ids = (items: number[]) => Array.isArray(items) && items.every(Number.isSafeInteger);
+const strings = (items: string[]) => Array.isArray(items) && items.every(item => typeof item === "string");
+function validTurn(turn: InterviewTurn) {
+  return Number.isSafeInteger(turn?.id) && Number.isSafeInteger(turn.ordinal) && Number.isSafeInteger(turn.claim_id)
+    && typeof turn.question === "string" && (turn.answer === null || typeof turn.answer === "string")
+    && (turn.followup_of_turn_id === null || Number.isSafeInteger(turn.followup_of_turn_id)) && ids(turn.evidence_ids);
+}
+
+function validReview(review: InterviewReview | null) {
+  const summary = review?.summary;
+  return review && summary && typeof review.notice === "string"
+    && (review.overall_summary == null || typeof review.overall_summary === "string")
+    && [summary.answered_count, summary.unanswered_count, summary.question_count].every(Number.isSafeInteger)
+    && typeof summary.partial === "boolean" && ids(summary.covered_claim_ids)
+    && Array.isArray(summary.uncovered_claims) && summary.uncovered_claims.every(item => Number.isSafeInteger(item?.id) && typeof item.text === "string")
+    && Array.isArray(review.turns) && review.turns.every(validTurn)
+    && Array.isArray(review.turn_reviews) && review.turn_reviews.every(item => Number.isSafeInteger(item?.turn_id) && ids(item.evidence_ids)
+      && [item.strengths, item.missing_details, item.technical_points, item.suggestions].every(strings))
+    && Array.isArray(review.evidence) && review.evidence.every(item => Number.isSafeInteger(item?.id)
+      && strings([item.text, item.label, item.locator, item.relative_path]))
+    && [review.consistency, review.omissions, review.technical_gaps, review.next_steps,
+      review.answer_consistency === undefined ? [] : review.answer_consistency].every(group =>
+      Array.isArray(group) && group.every(item => typeof item?.text === "string" && ids(item.evidence_ids) && ids(item.turn_ids) && ids(item.claim_ids)));
+}
+
 async function sessionRequest(url: string, payload?: unknown, signal?: AbortSignal) {
   const result = await request<InterviewSession>(url, payload, signal);
   if (result.version !== 2 || !Number.isSafeInteger(result.id) || result.id <= 0 || !Number.isSafeInteger(result.task_id)
     || !["preparing", "awaiting_answer", "generating_question", "ready_to_finish", "generating_review", "completed"].includes(result.status)
-    || !Array.isArray(result.turns) || result.turns.some(turn => !Number.isSafeInteger(turn?.id) || typeof turn.question !== "string"
-      || !(turn.answer === null || typeof turn.answer === "string"))
+    || !Array.isArray(result.turns) || !result.turns.every(validTurn)
     || (result.status === "awaiting_answer" && !result.turns.some(turn => turn.answer === null))
-    || (result.status === "completed" && !result.review?.summary)) throw new Error("面试响应格式不正确，请刷新后重试");
+    || (result.status === "completed" && !validReview(result.review))) throw new Error("面试响应格式不正确，请刷新后重试");
   return result;
 }
 export async function listInterviews(taskId: number, signal?: AbortSignal) {

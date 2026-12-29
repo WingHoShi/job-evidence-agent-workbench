@@ -32,13 +32,14 @@ async function open(handler: Handler) {
 beforeEach(() => sessionStorage.clear());
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-test.each(["network", "server", "invalid-json", "wrong-task", "wrong-session"])("历史读取失败（%s）保留当前会话与同一个输入框、草稿，重试只读取原选中会话", async (mode) => {
+test.each(["network", "server", "invalid-json", "broken-review", "wrong-task", "wrong-session"])("历史读取失败（%s）保留当前会话与同一个输入框、草稿，重试只读取原选中会话", async (mode) => {
   let count = 0;
   const { requests } = await open(() => {
     if (++count > 1) return jsonResponse(historical(8));
     if (mode === "network") throw new Error("offline");
     if (mode === "server") return new Response(null, { status: 503 });
     if (mode === "invalid-json") return new Response("truncated");
+    if (mode === "broken-review") return jsonResponse({ ...historical(8), status: "completed", review: { summary: {} } });
     return jsonResponse(mode === "wrong-task" ? sessionFixture({ id: 8, task_id: 99 }) : historical(6));
   });
   const input = screen.getByLabelText("当前回答");

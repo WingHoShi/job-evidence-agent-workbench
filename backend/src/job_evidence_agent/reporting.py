@@ -173,7 +173,8 @@ def _job_requirements(chunks: list, reviews: tuple[ClaimReview, ...]) -> tuple[J
 def _markdown_text(text: str) -> str:
     # 自由文本只能占一行，不能把材料里的图片、链接或 HTML 带成可加载内容。
     line = " ".join(_safe_text(text).splitlines())
-    return escape(line, quote=False).replace("\\", "\\\\").replace("!", "\\!").replace("](", "]\\(")
+    escaped = re.sub(r"([\\`!])", r"\\\1", escape(line, quote=False))
+    return escaped.replace("](", "]\\(").replace("]:", "]\\:")
 
 
 def report_to_markdown(report: Report) -> str:
@@ -197,8 +198,9 @@ def _safe_text(text: str) -> str:
     """隐藏不应随导出报告扩散的本机路径与常见密钥字面量。"""
     text = re.sub(r"(?<![A-Za-z0-9])[A-Za-z]:[\\/][^\s）)]+", "[本机路径已隐藏]", text)
     text = re.sub(r"(?<![A-Za-z0-9_])sk-[A-Za-z0-9_-]{6,}", "[密钥已隐藏]", text)
+    text = re.sub(r"(?i)\bBearer[ \t]+[a-z0-9._~+/-]+=*", "Bearer [密钥已隐藏]", text)
     return re.sub(
-        r"(?i)(?<![a-z0-9])(api[_ -]?key|token|secret)\s*[:=]\s*\S+",
+        r"""(?i)(?<![a-z0-9])(api[_ -]?key|token|secret)["']?[ \t]*[:=][ \t]*(?:"[^"\r\n]*"|'[^'\r\n]*'|\S+)""",
         r"\1=[敏感信息已隐藏]",
         text,
     )

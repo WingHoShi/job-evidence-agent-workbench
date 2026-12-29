@@ -13,6 +13,24 @@ from job_evidence_agent.app import create_app
 from job_evidence_agent.settings import ModelConfig, ModelConfigStore
 
 
+def test_late_assessment_cannot_overwrite_concurrent_assessment_or_review(tmp_path):
+    path = tmp_path / "workbench.sqlite3"
+    repo = SQLiteRepository(path)
+    task = repo.create_task("多标签页")
+    client = TestClient(create_app(database_path=path))
+    claim = repo.create_claim(Claim(0, task.id, "使用 FastAPI", "简历", (), "pending_review"))
+    endpoint = f"/api/tasks/{task.id}/claims/{claim.id}/assessment"
+    newer = EvidenceAssessment(claim.id, (), "conflict", "另一页的判定")
+    gate = decide_gate(newer.verdict)
+
+    for change in (lambda: repo.save_assessment(newer, gate), lambda: repo.update_claim_status(claim.id, "rejected")):
+        with patch("job_evidence_agent.routes.tasks.retrieve_evidence", side_effect=lambda *_: change() or []):
+            result = client.post(endpoint)
+        assert result.status_code == 409 and "未保存" in result.json()["detail"]
+        assert repo.get_assessment(claim.id) == newer
+        assert repo.get_gate_decision(claim.id) == gate
+
+
 def test_saved_citations_are_read_only_ordered_and_task_scoped(tmp_path):
     path = tmp_path / "workbench.sqlite3"
     repo = SQLiteRepository(path)

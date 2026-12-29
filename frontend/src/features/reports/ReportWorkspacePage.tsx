@@ -67,7 +67,7 @@ export function ReportWorkspacePage({ taskId, auditStatus, onGenerated, state, o
 
   return <section className="report-workspace">
     <header className="page-header"><p className="eyebrow">当前阶段</p><h1>审计报告</h1><p>只汇总已完成逐条审核的能力主张与风险结论。</p></header>
-    {!report ? <section className="panel report-toolbar"><div><h2>岗位匹配与证据审计报告</h2>{!ready ? <p>完成全部主张审核后可生成报告</p> : <p>生成后可导出 Markdown，并解锁文字模拟面试。</p>}</div><button className="primary-button" type="button" onClick={generate} disabled={!ready || busy}>{busy ? "正在生成…" : "生成审计报告"}</button></section> : null}
+    {!report ? <section className="panel report-toolbar"><div><h2>岗位匹配与证据审计报告</h2>{!ready ? <p>完成全部主张审核后可生成报告</p> : <p id="report-lock-note">生成后将锁定证据判定，无法撤销审核。可导出 Markdown，至少接受一条主张才能开始面试。</p>}</div><button className="primary-button" type="button" aria-describedby={ready ? "report-lock-note" : undefined} onClick={generate} disabled={!ready || busy}>{busy ? "正在生成…" : "生成审计报告"}</button></section> : null}
     {message ? <p className="report-warning" role="alert">{message}</p> : null}
     {view.busy === "sync" ? <p className="muted-copy" role="status">报告已取得，正在同步任务状态…</p> : null}
     {needsSync && !busy ? <button className="report-refresh" style={{ marginBottom: 20 }} type="button" onClick={() => void refreshStatus()}>刷新任务状态</button> : null}

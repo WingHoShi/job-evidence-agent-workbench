@@ -85,6 +85,22 @@ test("显式附带原文后引用去重、原文完整保留，未保存来源�
   expect(markdown).not.toContain("private.md");
 });
 
+test("复盘导出遮盖回答、引用和模型分析中的常见密钥，保留原记录", async () => {
+  const review = fixture();
+  review.turns[0].answer = 'MODEL_API_KEY=answerKey C:\\Users\\private\\file.txt';
+  review.evidence[0].text = '{"token": "hidden value"}';
+  review.overall_summary = "Authorization: Bearer abc.def_123\r~~~";
+  const before = JSON.stringify(review);
+  render(<InterviewReviewPage review={review} />);
+  fireEvent.click(screen.getByRole("button", { name: "导出复盘" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /附带引用原文/ }));
+  fireEvent.click(screen.getByRole("button", { name: "确认下载 Markdown" }));
+  const markdown = await text(blobs[0]);
+  for (const secret of ["answerKey", "private", "hidden value", "abc.def_123", "\r~~~"]) expect(markdown).not.toContain(secret);
+  expect(markdown).toContain("密钥已隐藏");
+  expect(JSON.stringify(review)).toBe(before);
+});
+
 test("部分完成和旧复盘按原记录导出，包含未回答问题和全部学习建议，不编造总评", async () => {
   const review = fixture(); delete review.overall_summary; delete review.answer_consistency;
   review.next_steps = [1, 2, 3, 4].map((i) => ({ text: `学习步骤${i}`, turn_ids: [1], claim_ids: [2], evidence_ids: [] }));

@@ -1,3 +1,4 @@
+from contextlib import closing
 import sqlite3
 
 import pytest
@@ -41,3 +42,14 @@ def test_missing_database_is_not_created(tmp_path):
     with pytest.raises(ValueError, match="不存在"):
         migrate(path, tmp_path / "backups")
     assert not path.exists()
+
+
+def test_migration_rejects_unrelated_task_database_before_backup_or_writes(tmp_path):
+    path = tmp_path / "other.sqlite3"
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("CREATE TABLE tasks (id INTEGER PRIMARY KEY)")
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="不是工作台"):
+        migrate(path, tmp_path / "backups")
+    assert path.read_bytes() == before
+    assert not (tmp_path / "backups").exists()

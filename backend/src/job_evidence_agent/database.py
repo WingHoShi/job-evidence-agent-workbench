@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Iterable, Iterator
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from itertools import batched
 from pathlib import Path
 
@@ -67,8 +67,8 @@ class SQLiteRepository:
                 self._insert_chunk(connection, source.id, chunk.text, chunk.locator, chunk.language)
             return source
 
-    def list_sources(self, task_id: int) -> list[Source]:
-        with self._connect() as connection:
+    def list_sources(self, task_id: int, db: sqlite3.Connection | None = None) -> list[Source]:
+        with self._read(db) as connection:
             rows = connection.execute(
                 """
                 SELECT id, task_id, kind, label, relative_path
@@ -234,13 +234,13 @@ class SQLiteRepository:
             )
             connection.execute("INSERT INTO audit_store.audit_events (task_id, event) VALUES (?, ?)", (task_id, f"主张 {claim_id} 已撤销审核，返回待审核"))
 
-    def list_claims(self, task_id: int) -> list[Claim]:
-        with self._connect() as connection:
+    def list_claims(self, task_id: int, db: sqlite3.Connection | None = None) -> list[Claim]:
+        with self._read(db) as connection:
             rows = connection.execute("SELECT id, task_id, text, resume_locator, capability_tags, status FROM claims WHERE task_id = ? ORDER BY id", (task_id,)).fetchall()
         return [Claim(row[0], row[1], row[2], row[3], tuple(json.loads(row[4])), row[5]) for row in rows]
 
-    def task_decisions(self, task_id: int) -> tuple[dict[int, EvidenceAssessment], dict[int, GateDecision]]:
-        with self._connect() as connection:
+    def task_decisions(self, task_id: int, db: sqlite3.Connection | None = None) -> tuple[dict[int, EvidenceAssessment], dict[int, GateDecision]]:
+        with self._read(db) as connection:
             rows = connection.execute(
                 """SELECT c.id, a.links, a.verdict, a.rationale, g.eligible, g.requires_review, g.reason
                    FROM claims c
@@ -257,11 +257,24 @@ class SQLiteRepository:
                 gates[claim_id] = GateDecision(bool(eligible), bool(review), reason)
         return assessments, gates
 
-    def save_assessment(self, assessment: EvidenceAssessment, gate: GateDecision | None = None) -> None:
+    def save_assessment(
+        self, assessment: EvidenceAssessment, gate: GateDecision | None = None,
+        *, expected: tuple[str, EvidenceAssessment | None] | None = None,
+    ) -> None:
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            if connection.execute("SELECT 1 FROM generated_reports JOIN claims ON claims.task_id = generated_reports.task_id WHERE claims.id = ?", (assessment.claim_id,)).fetchone():
+            row = connection.execute(
+                """SELECT c.status, r.task_id FROM claims c
+                   LEFT JOIN generated_reports r ON r.task_id = c.task_id WHERE c.id = ?""",
+                (assessment.claim_id,),
+            ).fetchone()
+            if row is None:
+                raise ValueError("主张不存在")
+            status, report = row
+            if report is not None:
                 raise ValueError("任务已生成报告，不能修改判定")
+            if expected is not None and expected != (status, self.get_assessment(assessment.claim_id, connection)):
+                raise ValueError("审核状态或证据判定已变化，本次结果未保存，请刷新后核对")
             connection.execute(
                 """INSERT INTO evidence_assessments (claim_id, links, verdict, rationale)
                 VALUES (?, ?, ?, ?)
@@ -280,8 +293,8 @@ class SQLiteRepository:
             if gate is not None:
                 self._save_gate(connection, assessment.claim_id, gate)
 
-    def get_assessment(self, claim_id: int) -> EvidenceAssessment | None:
-        with self._connect() as connection:
+    def get_assessment(self, claim_id: int, db: sqlite3.Connection | None = None) -> EvidenceAssessment | None:
+        with self._read(db) as connection:
             row = connection.execute(
                 "SELECT claim_id, links, verdict, rationale FROM evidence_assessments WHERE claim_id = ?",
                 (claim_id,),
@@ -330,8 +343,8 @@ class SQLiteRepository:
                 "INSERT OR REPLACE INTO generated_reports (task_id) VALUES (?)", (task_id,)
             )
 
-    def has_generated_report(self, task_id: int) -> bool:
-        with self._connect() as connection:
+    def has_generated_report(self, task_id: int, db: sqlite3.Connection | None = None) -> bool:
+        with self._read(db) as connection:
             row = connection.execute(
                 "SELECT 1 FROM generated_reports WHERE task_id = ?", (task_id,)
             ).fetchone()
@@ -456,6 +469,9 @@ class SQLiteRepository:
                 USING fts5(text, source_id UNINDEXED);
                 """
             )
+
+    def _read(self, db: sqlite3.Connection | None):
+        return nullcontext(db) if db is not None else self._connect()
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:

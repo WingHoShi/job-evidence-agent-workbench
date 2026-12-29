@@ -114,15 +114,15 @@ def validate_question(value, context):
 
 
 def validate_review(value, context):
-    answered = {turn.id for turn in context.turns if turn.answer is not None}
+    answered = {turn.id: turn.claim_id for turn in context.turns if turn.answer is not None}
     ids = [item.turn_id for item in value.turn_reviews]
-    if set(ids) != answered or len(ids) != len(answered):
+    if set(ids) != answered.keys() or len(ids) != len(answered):
         raise ValueError("逐题复盘必须覆盖全部已回答回合")
-    claims = {claim.id for claim in context.snapshot.claims}
-    evidence = {item.id for claim in context.snapshot.claims for item in claim.evidence}
+    by_claim = {claim.id: {item.id for item in claim.evidence} for claim in context.snapshot.claims}
     for item in value.turn_reviews:
-        if not set(item.evidence_ids) <= evidence:
-            raise ValueError("复盘引用不在白名单")
+        if not set(item.evidence_ids) <= by_claim.get(answered[item.turn_id], set()):
+            raise ValueError("逐题复盘引用不属于本题主张")
+    evidence = set().union(*by_claim.values())
     for item in value.consistency + value.answer_consistency + value.omissions + value.technical_gaps + value.next_steps:
-        if not set(item.turn_ids) <= answered or not set(item.claim_ids) <= claims or not set(item.evidence_ids) <= evidence:
+        if not set(item.turn_ids) <= answered.keys() or not set(item.claim_ids) <= by_claim.keys() or not set(item.evidence_ids) <= evidence:
             raise ValueError("复盘引用不在白名单")

@@ -25,7 +25,7 @@ function EvidenceList({ taskId, claimId, links, candidates }: { taskId: number; 
     } catch { setFailed(true); }
     finally { setLoading(false); }
   };
-  const items = candidates ?? saved;
+  const items = candidates && links.every(id => candidates.some(item => item.id === id)) ? candidates : saved;
   if (!items && links.length) return <>
     <button type="button" className="audit-text-action" disabled={loading} onClick={load}>{loading ? "正在读取引用…" : "查看已引用原文（不调用模型）"}</button>
     {failed ? <p role="alert">引用读取失败或判定已变化，请刷新后重试。</p> : null}
@@ -282,7 +282,7 @@ export function AuditWorkspacePage({ snapshot, onChanged, operation, onOperation
             {selectedClaim.status !== "pending_review" ? <><button className="audit-button" type="button" onClick={() => setConfirmUndo(true)} disabled={busy || snapshot.report_ready}>撤销审核，返回待审核</button>{snapshot.report_ready ? <p className="muted-copy">已生成报告，暂不支持撤销审核。</p> : null}</> : null}
             <section className="audit-detail-section audit-originals">
               <div className="panel-title"><h3>候选证据</h3><span>展开核对原文</span></div>
-              <EvidenceList taskId={snapshot.id} claimId={selectedClaim.id} links={assessment?.links ?? []} candidates={evidence[selectedClaim.id]} />
+              <EvidenceList key={assessment?.links.join(",")} taskId={snapshot.id} claimId={selectedClaim.id} links={assessment?.links ?? []} candidates={evidence[selectedClaim.id]} />
             </section>
           </> : <p className="audit-empty">选择一条主张后查看详情。</p>}
         </article>
